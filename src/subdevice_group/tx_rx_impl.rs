@@ -130,6 +130,8 @@ where
     /// A `SubDeviceGroup` will not process any inputs or outputs unless this method is called
     /// periodically. It will send an `LRW` to update SubDevice outputs and read SubDevice inputs.
     ///
+    /// If no DC reference device could be found, the `FRMW` packet will not be sent.
+    ///
     /// This method returns a [`TxRxResponse`] struct, containing the working counter, group
     /// SubDevice statuses and the current EtherCAT system time in nanoseconds on success. If the
     /// PDI must be sent in multiple chunks, the returned working counter is the sum of all returned
