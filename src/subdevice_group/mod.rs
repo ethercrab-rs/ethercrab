@@ -74,8 +74,6 @@ pub struct NoDc;
 pub struct HasDc {
     sync0_period: u64,
     sync0_shift: u64,
-    /// Configured address of the DC reference SubDevice.
-    reference: u16,
 }
 
 /// Marker trait for `SubDeviceGroup` typestates where all SubDevices have a PDI.
@@ -452,7 +450,6 @@ where
             dc_conf: HasDc {
                 sync0_period,
                 sync0_shift: sync0_shift.as_nanos() as u64,
-                reference,
             },
             _state: PhantomData,
         })
