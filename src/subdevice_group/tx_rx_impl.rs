@@ -168,6 +168,7 @@ where
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
 
+            // Only send DC sync once per TX/RX by take()ing the DC sync ref option
             let dc_handle = if let Some(dc_ref) = dc_ref.take() {
                 let dc_handle = frame.push_pdu(
                     Command::frmw(dc_ref, RegisterAddress::DcSystemTime.into()).into(),
@@ -407,6 +408,8 @@ where
         &self,
         maindevice: &'sto MainDevice<'sto>,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, CycleInfo>, Error> {
+        let mut pdi_lock = self.pdi.write();
+
         fmt::trace!(
             "Group TX/RX with DC sync, start address {:#010x}, data len {}, of which read bytes: {}",
             self.inner().pdi_start.start_address,
@@ -414,12 +417,11 @@ where
             self.read_pdi_len
         );
 
-        let mut pdi_lock = self.pdi.write();
+        let mut dc_ref = maindevice.dc_ref_address();
 
         let mut total_bytes_sent = 0;
-        let mut time = 0;
         let mut lrw_wkc_sum = 0;
-        let mut time_read = false;
+        let mut extra = None;
 
         let mut subdevices = self.inner().subdevices.iter();
         let mut total_checks = 0;
@@ -428,10 +430,10 @@ where
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
 
-            let dc_handle = if !time_read {
+            // Only send DC sync once per TX/RX by take()ing the DC sync ref option
+            let dc_handle = if let Some(dc_ref) = dc_ref.take() {
                 let dc_handle = frame.push_pdu(
-                    Command::frmw(self.dc_conf.reference, RegisterAddress::DcSystemTime.into())
-                        .into(),
+                    Command::frmw(dc_ref, RegisterAddress::DcSystemTime.into()).into(),
                     0u64,
                     None,
                 )?;
@@ -477,13 +479,13 @@ where
 
             let mut pdus = received.into_pdu_iter();
 
-            if dc_handle.is_some() {
+            extra = if dc_handle.is_some() {
                 let dc_pdu = pdus.next().ok_or(Error::Internal)?;
 
-                time = dc_pdu.and_then(|rx| u64::unpack_from_slice(&rx).map_err(Error::from))?;
-
-                time_read = true;
-            }
+                Some(dc_pdu.and_then(|rx| u64::unpack_from_slice(&rx).map_err(Error::from))?)
+            } else {
+                None
+            };
 
             // If we pushed a non-zero amount of PDI bytes, process the response
             if let Some((bytes_in_this_chunk, _pdu_handle)) = pushed_chunk {
@@ -515,6 +517,8 @@ where
                 break;
             }
         }
+
+        let time = extra.unwrap_or(0);
 
         // Nanoseconds from the start of the cycle. This works because the first SYNC0 pulse
         // time is rounded to a whole number of `sync0_period`-length cycles.
