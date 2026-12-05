@@ -148,13 +148,6 @@ where
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
         let mut pdi_lock = self.pdi.write();
 
-        fmt::trace!(
-            "Group TX/RX with DC sync, start address {:#010x}, data len {}, of which read bytes: {}",
-            self.inner().pdi_start.start_address,
-            self.pdi_len,
-            self.read_pdi_len
-        );
-
         let mut dc_ref = maindevice.dc_ref_address();
 
         let mut total_bytes_sent = 0;
@@ -196,21 +189,13 @@ where
                 None
             };
 
-            if let Some((bytes_in_this_chunk, _)) = pushed_chunk {
-                fmt::trace!("Wrote {} byte chunk", bytes_in_this_chunk);
-            }
-
             // If there's space left, push as many state checks as we can into the frame
             let (rest, num_checks_in_this_frame) = push_state_checks(subdevices, &mut frame)?;
             subdevices = rest;
             total_checks += num_checks_in_this_frame;
 
             if frame.is_empty() {
-                break Ok(TxRxResponse {
-                    working_counter: lrw_wkc_sum,
-                    subdevice_states,
-                    extra,
-                });
+                break;
             }
 
             let frame = frame.mark_sendable(
@@ -258,13 +243,15 @@ where
             // NOTE: Not using a while loop as we want to always send the DC sync PDU even if
             // the PDI is empty.
             if chunk_len == 0 && total_checks >= self.len() {
-                break Ok(TxRxResponse {
-                    working_counter: lrw_wkc_sum,
-                    subdevice_states,
-                    extra,
-                });
+                break;
             }
         }
+
+        Ok(TxRxResponse {
+            working_counter: lrw_wkc_sum,
+            subdevice_states,
+            extra,
+        })
     }
 
     fn process_received_pdi_chunk(
@@ -403,122 +390,14 @@ where
     /// ```
     // Allow lint: `self.pdi.write()` and the frame await are linked so this is fine IMO. Hasn't
     // caused problems yet...
-    #[allow(clippy::await_holding_lock)]
+    #[inline]
     pub async fn tx_rx_dc<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, CycleInfo>, Error> {
-        let mut pdi_lock = self.pdi.write();
+        let response = self.tx_rx_sync_system_time(maindevice).await?;
 
-        fmt::trace!(
-            "Group TX/RX with DC sync, start address {:#010x}, data len {}, of which read bytes: {}",
-            self.inner().pdi_start.start_address,
-            self.pdi_len,
-            self.read_pdi_len
-        );
-
-        let mut dc_ref = maindevice.dc_ref_address();
-
-        let mut total_bytes_sent = 0;
-        let mut lrw_wkc_sum = 0;
-        let mut extra = None;
-
-        let mut subdevices = self.inner().subdevices.iter();
-        let mut total_checks = 0;
-        let mut subdevice_states = heapless::Vec::<_, MAX_SUBDEVICES>::new();
-
-        loop {
-            let mut frame = maindevice.pdu_loop.alloc_frame()?;
-
-            // Only send DC sync once per TX/RX by take()ing the DC sync ref option
-            let dc_handle = if let Some(dc_ref) = dc_ref.take() {
-                let dc_handle = frame.push_pdu(
-                    Command::frmw(dc_ref, RegisterAddress::DcSystemTime.into()).into(),
-                    0u64,
-                    None,
-                )?;
-
-                // Just double checking
-                debug_assert_eq!(dc_handle.alloc_size, DC_PDU_SIZE);
-
-                Some(dc_handle)
-            } else {
-                None
-            };
-
-            let chunk_start = total_bytes_sent.min(self.pdi_len);
-            let chunk_len = self.pdi_len.saturating_sub(total_bytes_sent);
-            let chunk = pdi_lock.get_mut()[chunk_start..(chunk_start + chunk_len)].as_ref();
-
-            let pushed_chunk = if !chunk.is_empty() {
-                let start_addr = self.inner().pdi_start.start_address + total_bytes_sent as u32;
-
-                frame.push_pdu_slice_rest(Command::lrw(start_addr).into(), chunk)?
-            } else {
-                None
-            };
-
-            // If there's space left, push as many state checks as we can into the frame
-            let (rest, num_checks_in_this_frame) = push_state_checks(subdevices, &mut frame)?;
-            subdevices = rest;
-            total_checks += num_checks_in_this_frame;
-
-            if frame.is_empty() {
-                break;
-            }
-
-            let frame = frame.mark_sendable(
-                &maindevice.pdu_loop,
-                maindevice.timeouts.pdu(),
-                maindevice.config.retry_behaviour.retry_count(),
-            );
-
-            maindevice.pdu_loop.wake_sender();
-
-            let received = frame.await?;
-
-            let mut pdus = received.into_pdu_iter();
-
-            extra = if dc_handle.is_some() {
-                let dc_pdu = pdus.next().ok_or(Error::Internal)?;
-
-                Some(dc_pdu.and_then(|rx| u64::unpack_from_slice(&rx).map_err(Error::from))?)
-            } else {
-                None
-            };
-
-            // If we pushed a non-zero amount of PDI bytes, process the response
-            if let Some((bytes_in_this_chunk, _pdu_handle)) = pushed_chunk {
-                let wkc = self.process_received_pdi_chunk(
-                    total_bytes_sent,
-                    bytes_in_this_chunk,
-                    &pdus.next().ok_or(Error::Internal)??,
-                    &mut pdi_lock,
-                )?;
-
-                total_bytes_sent += bytes_in_this_chunk;
-                lrw_wkc_sum += wkc;
-            }
-
-            // If there are any more PDUs, these are state checks
-            for state_check_pdu in pdus {
-                let state_check_pdu = state_check_pdu?;
-
-                let state = AlControl::unpack_from_slice(&state_check_pdu)?;
-
-                let _ = subdevice_states.push(state.state);
-            }
-
-            // NOTE: Not using a while loop as we want to always send the DC sync PDU even if the
-            // PDI is empty.
-            // This condition will exit the loop if the whole PDI has been sent as well as all
-            // SubDevice status check PDUs.
-            if chunk_len == 0 && total_checks >= self.len() {
-                break;
-            }
-        }
-
-        let time = extra.unwrap_or(0);
+        let time = response.extra.unwrap_or(0);
 
         // Nanoseconds from the start of the cycle. This works because the first SYNC0 pulse
         // time is rounded to a whole number of `sync0_period`-length cycles.
@@ -528,8 +407,8 @@ where
             (self.dc_conf.sync0_period - cycle_start_offset) + self.dc_conf.sync0_shift;
 
         Ok(TxRxResponse {
-            working_counter: lrw_wkc_sum,
-            subdevice_states,
+            working_counter: response.working_counter,
+            subdevice_states: response.subdevice_states,
             extra: CycleInfo {
                 dc_system_time: time,
                 cycle_start_offset: Duration::from_nanos(cycle_start_offset),
