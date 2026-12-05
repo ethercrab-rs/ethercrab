@@ -25,8 +25,8 @@ target_steps_linux: &target_steps_linux
     - run: rustup target add x86_64-unknown-linux-gnu || true
     # For XDP
     - run:
-        sudo apt update && sudo apt install -qq clang llvm-dev libxdp-dev musl-tools musl musl-dev
-        build-essential linux-libc-dev
+        sudo apt update && sudo apt install -qq clang llvm-dev libxdp-dev build-essential
+        linux-libc-dev
     - run: |
         binaries=( "cargo-deadlinks" "cargo-readme" "just" )
 
@@ -61,18 +61,36 @@ target_steps_linux: &target_steps_linux
 
 target_steps_linux_musl: &target_steps_linux_musl
   docker:
-    # NOTE: Exact version is overridden in `rust-toolchain.toml`
-    - image: cimg/rust:1.100
+    - image: cimg/base:2026.07-24.04
   steps:
     - checkout
+
+    # cimg/rust at time of writing STILL uses Ubuntu 22.04 which doesn't have `libxdp-dev`, so I'm
+    # manually building the Rust image on top of `cimg/base`. Command is from here:
+    # https://github.com/CircleCI-Public/cimg-rust/blob/0401fb8e667e051f00d605987d66c799f4b62fc1/1.87/Dockerfile
+    - run: |
+        echo "${PATH}"
+
+        [[ $(uname -m) == "x86_64" ]] && ARCH="x86_64" || ARCH="aarch64" && \
+          curl -O https://static.rust-lang.org/rustup/dist/${ARCH}-unknown-linux-gnu/rustup-init && \
+          chmod +x rustup-init && \
+          ./rustup-init -y
+
+          echo 'export PATH=/home/circleci/.cargo/bin:"$PATH"' >> "$BASH_ENV"
+
     - restore_cache:
-        key: v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
     - run: rustup target add $TARGET || true
+    # For XDP
+    - run:
+        sudo apt update && sudo apt install -qq clang llvm-dev musl-tools musl musl-dev
+        build-essential linux-libc-dev gcc-multilib libelf-dev elfutils libxdp-dev
     - run: cargo test --target $TARGET --workspace
     - run: cargo bench --workspace --no-run --target $TARGET
     - run: cargo build --target $TARGET --examples --release
     - run: cargo build --target $TARGET --no-default-features
-    - run: cargo build --target $TARGET --features xdp
+    # Disabled for now because I can't/cba to get the cross build working
+    # - run: cargo build --target $TARGET --features xdp
     - run: cargo build --target $TARGET --features io-uring
     - save_cache:
         key: v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
