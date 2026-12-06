@@ -26,6 +26,8 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   feature to `defmt`.
 - [#400](https://github.com/ethercrab-rs/ethercrab/pull/400) **(breaking)** Disable `io-uring` cargo
   feature by default. Add `features = [ "io-uring" ]` to `Cargo.toml` to reenable.
+- [#405](https://github.com/ethercrab-rs/ethercrab/pull/405) `tx_rx_dc` no longer sends `FRMW` DC
+  sync PDUs if no DC-supporting SubDevice is found.
 
 ## [0.7.1] - 2026-03-23
 
