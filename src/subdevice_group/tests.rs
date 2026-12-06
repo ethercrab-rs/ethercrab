@@ -146,7 +146,7 @@ fn multi_state_checks_single_frame() {
 
     let subdevices = single_sd.iter();
 
-    let mut checker = StateCheck::<1>::new(subdevices);
+    let mut checker = StatusChecks::<1>::new(subdevices);
 
     checker
         .push_state_check_block(&mut frame)
@@ -193,7 +193,7 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    let mut checker = StateCheck::<1>::new(subdevices);
+    let mut checker = StatusChecks::<1>::new(subdevices);
 
     checker
         .push_state_check_block(&mut frame)

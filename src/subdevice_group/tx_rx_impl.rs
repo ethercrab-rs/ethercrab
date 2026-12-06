@@ -4,7 +4,7 @@ use crate::{
     Command, MainDevice, RegisterAddress, SubDeviceGroup, TxRxResponse,
     error::Error,
     fmt,
-    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StateCheck},
+    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StatusChecks},
 };
 use core::time::Duration;
 use ethercrab_wire::EtherCrabWireRead;
@@ -30,7 +30,7 @@ where
         let mut extra = None;
 
         let mut subdevice_states = heapless::Vec::new();
-        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
+        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;

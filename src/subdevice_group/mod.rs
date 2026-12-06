@@ -607,7 +607,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
     ) -> Result<bool, Error> {
         fmt::trace!("Check group state");
 
-        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
+        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
         // Send as many frames as required to check statuses of all SubDevices
         loop {
@@ -750,12 +750,12 @@ where
 }
 
 /// Handles chunking, sending and receiving of group status checks.
-struct StateCheck<'a, const MAX_SUBDEVICES: usize> {
+struct StatusChecks<'a, const MAX_SUBDEVICES: usize> {
     subdevices: core::slice::Iter<'a, crate::SubDevice>,
     done_pushing: bool,
 }
 
-impl<'a, const MAX_SUBDEVICES: usize> StateCheck<'a, MAX_SUBDEVICES> {
+impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
     fn new(subdevices: core::slice::Iter<'a, crate::SubDevice>) -> Self {
         Self {
             subdevices,
