@@ -13,7 +13,7 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
 
 ### Added
 
-- Hot connect: `MainDevice::hot_connect` configures SubDevices appended to the end of the network
+- [#407](https://github.com/ethercrab-rs/ethercrab/pull/407) Hot connect: `MainDevice::hot_connect` configures SubDevices appended to the end of the network
   after `init` without touching the running ones, `MainDevice::isolate_tail` keeps a SubDevice
   plugged in at the end isolated until it is admitted, `MainDevice::forget_tail` forgets SubDevices
   that left, and `MainDevice::release_dc_reference` lets a later hot connect choose a new DC
