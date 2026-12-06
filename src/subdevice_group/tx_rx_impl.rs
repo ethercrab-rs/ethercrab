@@ -51,14 +51,12 @@ where
         let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
         loop {
-            let chunk_len = self.pdi_len.saturating_sub(total_bytes_sent);
-
-            let chunk_start = total_bytes_sent.min(self.pdi_len);
-            let chunk = pdi_lock.get_mut()[chunk_start..(chunk_start + chunk_len)].as_ref();
-
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
 
-            // Start offset in the EtherCAT address space
+            let chunk_start = total_bytes_sent.min(self.pdi_len);
+            let chunk_len = self.pdi_len.saturating_sub(total_bytes_sent);
+            let chunk = pdi_lock.get_mut()[chunk_start..(chunk_start + chunk_len)].as_ref();
+
             let pushed_chunk = if !chunk.is_empty() {
                 let start_addr = self.inner().pdi_start.start_address + total_bytes_sent as u32;
 
@@ -136,14 +134,14 @@ where
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
         let mut pdi_lock = self.pdi.write();
 
-        let mut dc_ref = maindevice.dc_ref_address();
-
         let mut total_bytes_sent = 0;
         let mut lrw_wkc_sum = 0;
         let mut extra = None;
 
         let mut subdevice_states = heapless::Vec::new();
         let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
+
+        let mut dc_ref = maindevice.dc_ref_address();
 
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
