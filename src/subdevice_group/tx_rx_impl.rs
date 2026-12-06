@@ -2,11 +2,10 @@
 
 use crate::{
     Command, MainDevice, RegisterAddress, SubDeviceGroup, TxRxResponse,
-    al_control::AlControl,
     error::Error,
     fmt,
     pdu_loop::ReceivedPdu,
-    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, MySyncUnsafeCell, push_state_checks},
+    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, MySyncUnsafeCell, StateCheck},
 };
 use core::time::Duration;
 use ethercrab_wire::EtherCrabWireRead;
@@ -48,16 +47,11 @@ where
         let mut total_bytes_sent = 0;
         let mut lrw_wkc_sum = 0;
 
-        let mut subdevices = self.inner().subdevices.iter();
-        let mut total_checks = 0;
-        let mut subdevice_states = heapless::Vec::<_, MAX_SUBDEVICES>::new();
+        let mut subdevice_states = heapless::Vec::new();
+        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
         loop {
             let chunk_len = self.pdi_len.saturating_sub(total_bytes_sent);
-
-            if chunk_len == 0 && total_checks >= self.len() {
-                break;
-            }
 
             let chunk_start = total_bytes_sent.min(self.pdi_len);
             let chunk = pdi_lock.get_mut()[chunk_start..(chunk_start + chunk_len)].as_ref();
@@ -74,9 +68,7 @@ where
             };
 
             // If there's space left, push as many state checks as we can into the frame
-            let (rest, num_checks_in_this_frame) = push_state_checks(subdevices, &mut frame)?;
-            subdevices = rest;
-            total_checks += num_checks_in_this_frame;
+            state_check.push_state_check_block(&mut frame)?;
 
             if frame.is_empty() {
                 break;
@@ -107,14 +99,8 @@ where
                 lrw_wkc_sum += wkc;
             }
 
-            // If there are any more PDUs, these are state checks
-            for state_check_pdu in pdus {
-                let state_check_pdu = state_check_pdu?;
-
-                let state = AlControl::unpack_from_slice(&state_check_pdu)?;
-
-                let _ = subdevice_states.push(state.state);
-            }
+            // All remaining PDUs are assumed to be state checks
+            state_check.collect_responses(&mut pdus, &mut subdevice_states)?;
         }
 
         Ok(TxRxResponse {
@@ -156,9 +142,8 @@ where
         let mut lrw_wkc_sum = 0;
         let mut extra = None;
 
-        let mut subdevices = self.inner().subdevices.iter();
-        let mut total_checks = 0;
-        let mut subdevice_states = heapless::Vec::<_, MAX_SUBDEVICES>::new();
+        let mut subdevice_states = heapless::Vec::new();
+        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
@@ -192,9 +177,7 @@ where
             };
 
             // If there's space left, push as many state checks as we can into the frame
-            let (rest, num_checks_in_this_frame) = push_state_checks(subdevices, &mut frame)?;
-            subdevices = rest;
-            total_checks += num_checks_in_this_frame;
+            state_check.push_state_check_block(&mut frame)?;
 
             if frame.is_empty() {
                 break;
@@ -233,20 +216,8 @@ where
                 lrw_wkc_sum += wkc;
             }
 
-            // If there are any more PDUs, these are state checks
-            for state_check_pdu in pdus {
-                let state_check_pdu = state_check_pdu?;
-
-                let state = AlControl::unpack_from_slice(&state_check_pdu)?;
-
-                let _ = subdevice_states.push(state.state);
-            }
-
-            // NOTE: Not using a while loop as we want to always send the DC sync PDU even if
-            // the PDI is empty.
-            if chunk_len == 0 && total_checks >= self.len() {
-                break;
-            }
+            // All remaining PDUs are assumed to be state checks
+            state_check.collect_responses(&mut pdus, &mut subdevice_states)?;
         }
 
         Ok(TxRxResponse {

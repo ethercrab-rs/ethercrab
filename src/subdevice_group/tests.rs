@@ -146,11 +146,17 @@ fn multi_state_checks_single_frame() {
 
     let subdevices = single_sd.iter();
 
-    let (rest, num_pushed) =
-        push_state_checks(subdevices, &mut frame).expect("Could not push status check");
+    let mut checker = StateCheck::<1>::new(subdevices);
 
-    assert_eq!(rest.count(), 0);
-    assert_eq!(num_pushed, single_sd.len());
+    checker
+        .push_state_check_block(&mut frame)
+        .expect("couldn't push state check block");
+
+    assert_eq!(
+        checker.subdevices.next(),
+        None,
+        "all state checks should have been pushed"
+    );
 
     assert!(!frame.can_push_pdu_payload(1), "frame should be full");
 }
@@ -187,11 +193,31 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    let (rest, num_pushed) =
-        push_state_checks(subdevices, &mut frame).expect("Could not push status check");
+    // let (rest, num_pushed) =
+    //     push_state_checks(subdevices, &mut frame).expect("Could not push status check");
 
-    assert_eq!(num_pushed, 2, "frame should hold two SD status checks");
-    assert_eq!(rest.count(), 1, "frame can only hold two SD status checks");
+    let mut checker = StateCheck::<1>::new(subdevices);
+
+    checker
+        .push_state_check_block(&mut frame)
+        .expect("failed to push state checks");
+
+    assert_eq!(
+        checker.done_pushing, false,
+        "frame should hold two SD status checks"
+    );
+
+    assert!(
+        checker.subdevices.next().is_some(),
+        "there should be one more SubDevice"
+    );
+    assert!(
+        checker.subdevices.next().is_none(),
+        "there should not be two or more SubDevices"
+    );
+
+    // assert_eq!(num_pushed, 2, "frame should hold two SD status checks");
+    // assert_eq!(rest.count(), 1, "frame can only hold two SD status checks");
 
     assert!(
         frame.can_push_pdu_payload(SPACE_LEFT),

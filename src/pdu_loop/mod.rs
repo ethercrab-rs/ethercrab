@@ -20,6 +20,7 @@ pub(crate) use self::frame_element::created_frame::CreatedFrame;
 #[cfg(test)]
 pub(crate) use frame_element::received_frame::ReceivedFrame;
 pub(crate) use frame_element::received_frame::ReceivedPdu;
+pub(crate) use frame_element::received_frame::ReceivedPduIter;
 pub use frame_element::sendable_frame::SendableFrame;
 
 /// The core EtherCrab network communications driver.
