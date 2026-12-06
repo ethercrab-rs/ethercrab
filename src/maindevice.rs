@@ -562,4 +562,11 @@ impl<'sto> MainDevice<'sto> {
 
         self.pdu_loop
     }
+
+    /// Tests only: set DC reference device address.
+    #[cfg(test)]
+    pub(crate) fn for_tests_set_dc_reference_address(&self, addr: u16) {
+        self.dc_reference_configured_address
+            .store(addr, Ordering::Relaxed);
+    }
 }

@@ -12,13 +12,12 @@ mod tx_rx_impl;
 mod tx_rx_response;
 
 use crate::{
-    DcSync, MainDevice, RegisterAddress, SubDeviceState,
+    Command, DcSync, MainDevice, RegisterAddress, SubDeviceState,
     al_control::AlControl,
-    command::Command,
     error::{DistributedClockError, Error, Item},
     fmt,
     pdi::PdiOffset,
-    pdu_loop::CreatedFrame,
+    pdu_loop::{CreatedFrame, ReceivedPduIter},
     subdevice::{
         IoRanges, SubDevice, SubDeviceRef, configuration::PdoDirection, pdi::SubDevicePdi,
     },
@@ -74,8 +73,6 @@ pub struct NoDc;
 pub struct HasDc {
     sync0_period: u64,
     sync0_shift: u64,
-    /// Configured address of the DC reference SubDevice.
-    reference: u16,
 }
 
 /// Marker trait for `SubDeviceGroup` typestates where all SubDevices have a PDI.
@@ -452,7 +449,6 @@ where
             dc_conf: HasDc {
                 sync0_period,
                 sync0_shift: sync0_shift.as_nanos() as u64,
-                reference,
             },
             _state: PhantomData,
         })
@@ -611,26 +607,17 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
     ) -> Result<bool, Error> {
         fmt::trace!("Check group state");
 
-        let mut subdevices = self.inner().subdevices.iter();
+        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
 
-        let mut total_checks = 0;
-
-        // Send as many frames as required to check statuses of all subdevices
+        // Send as many frames as required to check statuses of all SubDevices
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
 
-            let (rest, num_in_this_frame) = push_state_checks(subdevices, &mut frame)?;
+            state_check.push_state_check_block(&mut frame)?;
 
-            subdevices = rest;
-
-            // Nothing to send, we've checked all SDs
-            if num_in_this_frame == 0 {
-                fmt::trace!("--> No more state checks, pushed {}", total_checks);
-
+            if frame.is_empty() {
                 break;
             }
-
-            total_checks += num_in_this_frame;
 
             let frame = frame.mark_sendable(
                 &maindevice.pdu_loop,
@@ -642,20 +629,12 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
 
             let received = frame.await?;
 
-            for pdu in received.into_pdu_iter() {
-                let pdu = pdu?;
+            let mut pdus = received.into_pdu_iter();
 
-                let result = AlControl::unpack_from_slice(&pdu)?;
-
-                // Return from this fn as soon as the first undesired state is found
-                if result.state != desired_state {
-                    return Ok(false);
-                }
+            if !state_check.responses_all_state(&mut pdus, desired_state)? {
+                return Ok(false);
             }
         }
-
-        // Just sanity checking myself
-        debug_assert_eq!(total_checks, self.len());
 
         Ok(true)
     }
@@ -709,48 +688,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
             _state: PhantomData,
         })
     }
-}
-
-fn push_state_checks<'group, 'sto, I>(
-    mut subdevices: I,
-    frame: &mut CreatedFrame<'sto>,
-) -> Result<(I, usize), Error>
-where
-    I: Iterator<Item = &'group SubDevice>,
-{
-    let mut num_in_this_frame = 0;
-
-    while frame.can_push_pdu_payload(AlControl::PACKED_LEN) {
-        let Some(sd) = subdevices.next() else {
-            break;
-        };
-
-        // A too-long error here should be unreachable as we check if the payload can be
-        // pushed in the loop condition.
-        frame.push_pdu(
-            Command::fprd(sd.configured_address(), RegisterAddress::AlStatus.into()).into(),
-            (),
-            Some(AlControl::PACKED_LEN as u16),
-        )?;
-
-        num_in_this_frame += 1;
-
-        // A status check datagram is 14 bytes, meaning we can fit at most just over 100
-        // checks per normal EtherCAT frame. This leaves spare PDU indices available for
-        // other purposes, however if the user is using jumbo frames or something, we should
-        // always leave some indices free for e.g. other threads.
-        if num_in_this_frame > 128 {
-            break;
-        }
-    }
-
-    fmt::trace!(
-        "--> Pushed {} status checks into frame {}",
-        num_in_this_frame,
-        frame.storage_slot_index()
-    );
-
-    Ok((subdevices, num_in_this_frame))
 }
 
 // Methods for any state where a PDI has been configured.
@@ -809,5 +746,77 @@ where
                 SubDevicePdi::new(sd, &self.pdi),
             )
         })
+    }
+}
+
+/// Handles chunking, sending and receiving of group status checks.
+struct StateCheck<'a, const MAX_SUBDEVICES: usize> {
+    subdevices: core::slice::Iter<'a, crate::SubDevice>,
+    done_pushing: bool,
+}
+
+impl<'a, const MAX_SUBDEVICES: usize> StateCheck<'a, MAX_SUBDEVICES> {
+    fn new(subdevices: core::slice::Iter<'a, crate::SubDevice>) -> Self {
+        Self {
+            subdevices,
+            done_pushing: false,
+        }
+    }
+
+    fn push_state_check_block(&mut self, frame: &mut CreatedFrame<'_>) -> Result<(), Error> {
+        while frame.can_push_pdu_payload(AlControl::PACKED_LEN) {
+            let Some(sd) = self.subdevices.next() else {
+                self.done_pushing = true;
+
+                break;
+            };
+
+            // A too-long error here should be unreachable as we check if the payload can be
+            // pushed in the loop condition.
+            frame.push_pdu(
+                Command::fprd(sd.configured_address(), RegisterAddress::AlStatus.into()).into(),
+                (),
+                Some(AlControl::PACKED_LEN as u16),
+            )?;
+        }
+
+        Ok(())
+    }
+
+    /// Take an iterator of PDUs assumed to contain status responses and push them into the state
+    /// list.
+    fn collect_responses(
+        &self,
+        pdus: &mut ReceivedPduIter<'_>,
+        states: &mut heapless::Vec<SubDeviceState, MAX_SUBDEVICES>,
+    ) -> Result<(), Error> {
+        for state_check_pdu in pdus {
+            let state_check_pdu = state_check_pdu?;
+
+            let state = AlControl::unpack_from_slice(&state_check_pdu)?;
+
+            let _ = states.push(state.state);
+        }
+
+        Ok(())
+    }
+
+    /// Returns `false` if any returned state doesn't equal the given `desired_state`.
+    fn responses_all_state(
+        &self,
+        pdus: &mut ReceivedPduIter<'_>,
+        desired_state: SubDeviceState,
+    ) -> Result<bool, Error> {
+        for state_check_pdu in pdus {
+            let state_check_pdu = state_check_pdu?;
+
+            let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
+
+            if ctrl.state != desired_state {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
     }
 }

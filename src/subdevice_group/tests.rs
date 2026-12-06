@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    MainDeviceConfig, PduStorage, Timeouts,
+    BASE_SUBDEVICE_ADDRESS, MainDeviceConfig, PduStorage, Timeouts,
     ethernet::{EthernetAddress, EthernetFrame},
     pdu_loop::ReceivedFrame,
     subdevice_group::sync_unsafe_cell::MySyncUnsafeCell,
@@ -146,11 +146,17 @@ fn multi_state_checks_single_frame() {
 
     let subdevices = single_sd.iter();
 
-    let (rest, num_pushed) =
-        push_state_checks(subdevices, &mut frame).expect("Could not push status check");
+    let mut checker = StateCheck::<1>::new(subdevices);
 
-    assert_eq!(rest.count(), 0);
-    assert_eq!(num_pushed, single_sd.len());
+    checker
+        .push_state_check_block(&mut frame)
+        .expect("couldn't push state check block");
+
+    assert_eq!(
+        checker.subdevices.next(),
+        None,
+        "all state checks should have been pushed"
+    );
 
     assert!(!frame.can_push_pdu_payload(1), "frame should be full");
 }
@@ -187,11 +193,25 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    let (rest, num_pushed) =
-        push_state_checks(subdevices, &mut frame).expect("Could not push status check");
+    let mut checker = StateCheck::<1>::new(subdevices);
 
-    assert_eq!(num_pushed, 2, "frame should hold two SD status checks");
-    assert_eq!(rest.count(), 1, "frame can only hold two SD status checks");
+    checker
+        .push_state_check_block(&mut frame)
+        .expect("failed to push state checks");
+
+    assert_eq!(
+        checker.done_pushing, false,
+        "frame should hold two SD status checks"
+    );
+
+    assert!(
+        checker.subdevices.next().is_some(),
+        "there should be one more SubDevice"
+    );
+    assert!(
+        checker.subdevices.next().is_none(),
+        "there should not be two or more SubDevices"
+    );
 
     assert!(
         frame.can_push_pdu_payload(SPACE_LEFT),
@@ -232,11 +252,13 @@ fn large_group_frame_split() {
 
     let (mut tx, mut rx, pdu_loop) = PDU_STORAGE.try_split().expect("can only split once");
 
-    let maindevice = Arc::new(MainDevice::new(
-        pdu_loop,
-        Timeouts::default(),
-        MainDeviceConfig::default(),
-    ));
+    let maindevice = Arc::new({
+        let md = MainDevice::new(pdu_loop, Timeouts::default(), MainDeviceConfig::default());
+
+        md.for_tests_set_dc_reference_address(BASE_SUBDEVICE_ADDRESS);
+
+        md
+    });
 
     let stop = Arc::new(AtomicBool::new(false));
 
@@ -329,7 +351,6 @@ fn large_group_frame_split() {
         dc_conf: HasDc {
             sync0_period: 100_000,
             sync0_shift: 0,
-            reference: 0,
         },
         _state: PhantomData::<Op>,
     };
@@ -348,11 +369,10 @@ fn large_group_frame_split() {
 
     // Expected PDU lengths for each frame
     let expected_pdus = [
-        [
+        &[
             8,           // DC FRMW
             PDI_FRAME_0, // Consume rest of frame with PDI
-        ]
-        .as_slice(),
+        ][..],
         &[
             PDI_FRAME_1, // Entire frame filled with PDI
             2,           // First status check
