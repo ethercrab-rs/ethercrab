@@ -27,6 +27,10 @@ pub enum RegisterAddress {
     /// The SubDevice's address alias, `u16`.
     ConfiguredStationAlias = 0x0012,
 
+    /// DL control, `u32`: forwarding rule, loop control of ports 0-3 (two bits each from bit 8),
+    /// transmit buffer size, alias enable. ETG1000.4 Table 33.
+    DlControl = 0x0100,
+
     /// Defined in ETG1000.4 Table 34 - DL status, `u16`.
     DlStatus = 0x0110,
 

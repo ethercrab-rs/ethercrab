@@ -20,17 +20,23 @@ use crate::{
 async fn latch_dc_times(
     maindevice: &MainDevice<'_>,
     subdevices: &mut [SubDevice],
+    whole_network: bool,
 ) -> Result<(), Error> {
     let num_subdevices_with_dc: usize = subdevices
         .iter()
         .filter(|subdevice| subdevice.dc_support().any())
         .count();
 
-    // Latch receive times into all ports of all SubDevices.
-    Command::bwr(RegisterAddress::DcTimePort0.into())
-        .with_wkc(num_subdevices_with_dc as u16)
-        .send(maindevice, 0u32)
-        .await?;
+    // Latch receive times into all ports of all SubDevices. On a hot connect the SubDevices already
+    // running latch too (harmless: their clocks are untouched), so the working counter is not only
+    // that of `subdevices`.
+    let latch = Command::bwr(RegisterAddress::DcTimePort0.into());
+    let latch = if whole_network {
+        latch.with_wkc(num_subdevices_with_dc as u16)
+    } else {
+        latch.ignore_wkc()
+    };
+    latch.send(maindevice, 0u32).await?;
 
     // Read receive times for all SubDevices and store on SubDevice structs
     for subdevice in subdevices
@@ -434,7 +440,26 @@ pub(crate) async fn configure_dc<'subdevices>(
     subdevices: &'subdevices mut [SubDevice],
     now: impl Fn() -> u64,
 ) -> Result<Option<&'subdevices SubDevice>, Error> {
-    latch_dc_times(maindevice, subdevices).await?;
+    configure_dc_inner(maindevice, subdevices, now, true).await
+}
+
+/// [`configure_dc`] for SubDevices appended by a hot connect: the slice holds only the new
+/// SubDevices, the first of them has no parent in it.
+pub(crate) async fn configure_dc_tail<'subdevices>(
+    maindevice: &MainDevice<'_>,
+    subdevices: &'subdevices mut [SubDevice],
+    now: impl Fn() -> u64,
+) -> Result<Option<&'subdevices SubDevice>, Error> {
+    configure_dc_inner(maindevice, subdevices, now, false).await
+}
+
+async fn configure_dc_inner<'subdevices>(
+    maindevice: &MainDevice<'_>,
+    subdevices: &'subdevices mut [SubDevice],
+    now: impl Fn() -> u64,
+    whole_network: bool,
+) -> Result<Option<&'subdevices SubDevice>, Error> {
+    latch_dc_times(maindevice, subdevices, whole_network).await?;
 
     assign_parent_relationships(subdevices)?;
 
