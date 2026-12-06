@@ -4,133 +4,24 @@ use crate::{
     Command, MainDevice, RegisterAddress, SubDeviceGroup, TxRxResponse,
     error::Error,
     fmt,
-    pdu_loop::ReceivedPdu,
-    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, MySyncUnsafeCell, StateCheck},
+    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StateCheck},
 };
 use core::time::Duration;
 use ethercrab_wire::EtherCrabWireRead;
-use lock_api::{RawRwLock, RwLockWriteGuard};
+use lock_api::RawRwLock;
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
     SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, S, DC>
 where
     S: HasPdi,
 {
-    /// Drive the SubDevice group's inputs and outputs.
-    ///
-    /// A `SubDeviceGroup` will not process any inputs or outputs unless this method is called
-    /// periodically. It will send an `LRW` to update SubDevice outputs and read SubDevice inputs.
-    ///
-    /// This method returns a [`TxRxResponse`] containing the working counter and a list of all
-    /// SubDevice states on success.
-    ///
-    /// # Errors
-    ///
-    /// This method will return with an error if the PDU could not be sent over the network, or the
-    /// response times out.
     // Allow lint: `self.pdi.write()` and the frame await are linked so this is fine IMO. Hasn't
     // caused problems yet...
     #[allow(clippy::await_holding_lock)]
-    pub async fn tx_rx<'sto>(
+    async fn tx_rx_internal<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
-    ) -> Result<TxRxResponse<MAX_SUBDEVICES>, Error> {
-        fmt::trace!(
-            "Group TX/RX, start address {:#010x}, data len {}, of which read bytes: {}",
-            self.inner().pdi_start.start_address,
-            self.pdi_len,
-            self.read_pdi_len
-        );
-
-        let mut pdi_lock = self.pdi.write();
-
-        let mut total_bytes_sent = 0;
-        let mut lrw_wkc_sum = 0;
-
-        let mut subdevice_states = heapless::Vec::new();
-        let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
-
-        loop {
-            let mut frame = maindevice.pdu_loop.alloc_frame()?;
-
-            let chunk_start = total_bytes_sent.min(self.pdi_len);
-            let chunk_len = self.pdi_len.saturating_sub(total_bytes_sent);
-            let chunk = pdi_lock.get_mut()[chunk_start..(chunk_start + chunk_len)].as_ref();
-
-            let pushed_chunk = if !chunk.is_empty() {
-                let start_addr = self.inner().pdi_start.start_address + total_bytes_sent as u32;
-
-                frame.push_pdu_slice_rest(Command::lrw(start_addr).into(), chunk)?
-            } else {
-                None
-            };
-
-            // If there's space left, push as many state checks as we can into the frame
-            state_check.push_state_check_block(&mut frame)?;
-
-            if frame.is_empty() {
-                break;
-            }
-
-            let frame = frame.mark_sendable(
-                &maindevice.pdu_loop,
-                maindevice.timeouts.pdu(),
-                maindevice.config.retry_behaviour.retry_count(),
-            );
-
-            maindevice.pdu_loop.wake_sender();
-
-            let received = frame.await?;
-
-            let mut pdus = received.into_pdu_iter();
-
-            // If we pushed a non-zero amount of PDI bytes, process the response
-            if let Some((bytes_in_this_chunk, _pdu_handle)) = pushed_chunk {
-                let wkc = self.process_received_pdi_chunk(
-                    total_bytes_sent,
-                    bytes_in_this_chunk,
-                    &pdus.next().ok_or(Error::Internal)??,
-                    &mut pdi_lock,
-                )?;
-
-                total_bytes_sent += bytes_in_this_chunk;
-                lrw_wkc_sum += wkc;
-            }
-
-            // All remaining PDUs are assumed to be state checks
-            state_check.collect_responses(&mut pdus, &mut subdevice_states)?;
-        }
-
-        Ok(TxRxResponse {
-            working_counter: lrw_wkc_sum,
-            subdevice_states,
-            extra: (),
-        })
-    }
-
-    /// Drive the SubDevice group's inputs and outputs and synchronise EtherCAT system time with
-    /// `FRMW`.
-    ///
-    /// A `SubDeviceGroup` will not process any inputs or outputs unless this method is called
-    /// periodically. It will send an `LRW` to update SubDevice outputs and read SubDevice inputs.
-    ///
-    /// If no DC reference device could be found, the `FRMW` packet will not be sent.
-    ///
-    /// This method returns a [`TxRxResponse`] struct, containing the working counter, group
-    /// SubDevice statuses and the current EtherCAT system time in nanoseconds on success. If the
-    /// PDI must be sent in multiple chunks, the returned working counter is the sum of all returned
-    /// working counter values.
-    ///
-    /// # Errors
-    ///
-    /// This method will return with an error if the PDU could not be sent over the network, or the
-    /// response times out.
-    // Allow lint: `self.pdi.write()` and the frame await are linked so this is fine IMO. Hasn't
-    // caused problems yet...
-    #[allow(clippy::await_holding_lock)]
-    pub async fn tx_rx_sync_system_time<'sto>(
-        &self,
-        maindevice: &'sto MainDevice<'sto>,
+        mut dc_ref: Option<u16>,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
         let mut pdi_lock = self.pdi.write();
 
@@ -140,8 +31,6 @@ where
 
         let mut subdevice_states = heapless::Vec::new();
         let mut state_check = StateCheck::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
-
-        let mut dc_ref = maindevice.dc_ref_address();
 
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
@@ -203,12 +92,17 @@ where
 
             // If we pushed a non-zero amount of PDI bytes, process the response
             if let Some((bytes_in_this_chunk, _pdu_handle)) = pushed_chunk {
-                let wkc = self.process_received_pdi_chunk(
-                    total_bytes_sent,
-                    bytes_in_this_chunk,
-                    &pdus.next().ok_or(Error::Internal)??,
-                    &mut pdi_lock,
-                )?;
+                let data = pdus.next().ok_or(Error::Internal)??;
+
+                let wkc = data.working_counter;
+
+                let rx_range = total_bytes_sent.min(self.read_pdi_len)
+                    ..(total_bytes_sent + bytes_in_this_chunk).min(self.read_pdi_len);
+
+                let inputs_chunk = &mut pdi_lock.get_mut()[rx_range];
+
+                inputs_chunk
+                    .copy_from_slice(data.get(0..inputs_chunk.len()).ok_or(Error::Internal)?);
 
                 total_bytes_sent += bytes_in_this_chunk;
                 lrw_wkc_sum += wkc;
@@ -225,23 +119,63 @@ where
         })
     }
 
-    fn process_received_pdi_chunk(
+    /// Drive the SubDevice group's inputs and outputs.
+    ///
+    /// A `SubDeviceGroup` will not process any inputs or outputs unless this method is called
+    /// periodically. It will send an `LRW` to update SubDevice outputs and read SubDevice inputs.
+    ///
+    /// This method returns a [`TxRxResponse`] containing the working counter and a list of all
+    /// SubDevice states on success.
+    ///
+    /// # Errors
+    ///
+    /// This method will return with an error if the PDU could not be sent over the network, or the
+    /// response times out.
+    #[inline]
+    pub async fn tx_rx<'sto>(
         &self,
-        total_bytes_sent: usize,
-        bytes_in_this_chunk: usize,
-        data: &ReceivedPdu<'_>,
-        pdi_lock: &mut RwLockWriteGuard<'_, R, MySyncUnsafeCell<[u8; MAX_PDI]>>,
-    ) -> Result<u16, Error> {
-        let wkc = data.working_counter;
+        maindevice: &'sto MainDevice<'sto>,
+    ) -> Result<TxRxResponse<MAX_SUBDEVICES>, Error> {
+        fmt::trace!(
+            "Group TX/RX, start address {:#010x}, data len {}, of which read bytes: {}",
+            self.inner().pdi_start.start_address,
+            self.pdi_len,
+            self.read_pdi_len
+        );
 
-        let rx_range = total_bytes_sent.min(self.read_pdi_len)
-            ..(total_bytes_sent + bytes_in_this_chunk).min(self.read_pdi_len);
+        let response = self.tx_rx_internal(maindevice, None).await?;
 
-        let inputs_chunk = &mut pdi_lock.get_mut()[rx_range];
+        Ok(TxRxResponse {
+            working_counter: response.working_counter,
+            subdevice_states: response.subdevice_states,
+            extra: (),
+        })
+    }
 
-        inputs_chunk.copy_from_slice(data.get(0..inputs_chunk.len()).ok_or(Error::Internal)?);
-
-        Ok(wkc)
+    /// Drive the SubDevice group's inputs and outputs and synchronise EtherCAT system time with
+    /// `FRMW`.
+    ///
+    /// A `SubDeviceGroup` will not process any inputs or outputs unless this method is called
+    /// periodically. It will send an `LRW` to update SubDevice outputs and read SubDevice inputs.
+    ///
+    /// If no DC reference device could be found, the `FRMW` packet will not be sent.
+    ///
+    /// This method returns a [`TxRxResponse`] struct, containing the working counter, group
+    /// SubDevice statuses and the current EtherCAT system time in nanoseconds on success. If the
+    /// PDI must be sent in multiple chunks, the returned working counter is the sum of all returned
+    /// working counter values.
+    ///
+    /// # Errors
+    ///
+    /// This method will return with an error if the PDU could not be sent over the network, or the
+    /// response times out.
+    #[inline]
+    pub async fn tx_rx_sync_system_time<'sto>(
+        &self,
+        maindevice: &'sto MainDevice<'sto>,
+    ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
+        self.tx_rx_internal(maindevice, maindevice.dc_ref_address())
+            .await
     }
 }
 
@@ -359,14 +293,14 @@ where
     /// }
     /// # }) }
     /// ```
-    // Allow lint: `self.pdi.write()` and the frame await are linked so this is fine IMO. Hasn't
-    // caused problems yet...
     #[inline]
     pub async fn tx_rx_dc<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, CycleInfo>, Error> {
-        let response = self.tx_rx_sync_system_time(maindevice).await?;
+        let response = self
+            .tx_rx_internal(maindevice, maindevice.dc_ref_address())
+            .await?;
 
         let time = response.extra.unwrap_or(0);
 
