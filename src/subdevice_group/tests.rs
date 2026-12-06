@@ -193,9 +193,6 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    // let (rest, num_pushed) =
-    //     push_state_checks(subdevices, &mut frame).expect("Could not push status check");
-
     let mut checker = StateCheck::<1>::new(subdevices);
 
     checker
@@ -215,9 +212,6 @@ fn multi_state_checks_space_left_over() {
         checker.subdevices.next().is_none(),
         "there should not be two or more SubDevices"
     );
-
-    // assert_eq!(num_pushed, 2, "frame should hold two SD status checks");
-    // assert_eq!(rest.count(), 1, "frame can only hold two SD status checks");
 
     assert!(
         frame.can_push_pdu_payload(SPACE_LEFT),
