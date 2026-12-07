@@ -16,6 +16,9 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
 - [#381](https://github.com/ethercrab-rs/ethercrab/pull/381) (@antoine-prrn) Add
   `TxRxTaskConfig::accept_own_source_mac` (Linux only) to accept frames with an unchanged source MAC
   address.
+- [#408](https://github.com/ethercrab-rs/ethercrab/pull/408) `tx_rx_*` methods now take a second
+  `TxRxConfig` argument that can be used to configure SubDevice status read method. Pass
+  `TxRxConfig::default()` to retain 0.7.x behaviour.
 
 ### Changed
 
