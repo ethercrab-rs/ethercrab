@@ -8,7 +8,7 @@
 
 use env_logger::Env;
 use ethercrab::{
-    MainDevice, MainDeviceConfig, PduStorage, Timeouts, error::Error, std::ethercat_now,
+    MainDevice, MainDeviceConfig, PduStorage, Timeouts, TxRxConfig, error::Error, std::ethercat_now,
 };
 use futures_lite::StreamExt;
 use std::time::Duration;
@@ -191,7 +191,10 @@ async fn process_loop(maindevice: &MainDevice<'_>) {
     let mut tick_interval = smol::Timer::interval(Duration::from_millis(5));
 
     for _ in 0..u8::MAX {
-        group.tx_rx(maindevice).await.expect("TX/RX");
+        group
+            .tx_rx(maindevice, TxRxConfig::default())
+            .await
+            .expect("TX/RX");
 
         // Increment every output byte for every SubDevice by one
         for subdevice in group.iter(maindevice) {

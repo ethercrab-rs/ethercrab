@@ -160,7 +160,10 @@ fn main() -> Result<(), ethercrab::error::Error> {
         el2889.outputs_raw_mut()[1] = 0x80;
 
         loop {
-            let Ok(_) = slow_outputs.tx_rx(&maindevice_slow).await else {
+            let Ok(_) = slow_outputs
+                .tx_rx(&maindevice_slow, TxRxConfig::default())
+                .await
+            else {
                 break;
             };
 
@@ -192,7 +195,12 @@ fn main() -> Result<(), ethercrab::error::Error> {
         let mut fast_cycle_time = smol::Timer::interval(Duration::from_micros(INTERVAL));
 
         loop {
-            fast_outputs.tx_rx(&maindevice).await.expect("TX/RX");
+            use ethercrab::TxRxConfig;
+
+            fast_outputs
+                .tx_rx(&maindevice, TxRxConfig::default())
+                .await
+                .expect("TX/RX");
 
             // Increment every output byte for every SubDevice by one
             for subdevice in fast_outputs.iter(&maindevice) {
