@@ -4,6 +4,7 @@
 use env_logger::Env;
 use ethercrab::{
     DcSync, MainDevice, MainDeviceConfig, PduStorage, RegisterAddress, SubDeviceGroup, Timeouts,
+    TxRxConfig,
     error::Error,
     std::ethercat_now,
     subdevice_group::{CycleInfo, DcConfiguration, TxRxResponse},
@@ -172,7 +173,7 @@ fn main() -> Result<(), Error> {
 
         loop {
             slow_group
-                .tx_rx_sync_system_time(&maindevice)
+                .tx_rx_sync_system_time(&maindevice, TxRxConfig::default())
                 .await
                 .expect("TX/RX");
 
@@ -229,7 +230,7 @@ fn main() -> Result<(), Error> {
 
         loop {
             fast_group
-                .tx_rx_sync_system_time(&maindevice)
+                .tx_rx_sync_system_time(&maindevice, TxRxConfig::default())
                 .await
                 .expect("TX/RX");
 
@@ -359,7 +360,10 @@ fn main() -> Result<(), Error> {
                                 next_cycle_wait, ..
                             },
                         ..
-                    } = slow_group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+                    } = slow_group
+                        .tx_rx_dc(&maindevice, TxRxConfig::default())
+                        .await
+                        .expect("TX/RX");
 
                     if response.all_op() {
                         break;
@@ -381,7 +385,10 @@ fn main() -> Result<(), Error> {
                                 next_cycle_wait, ..
                             },
                         ..
-                    } = fast_group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+                    } = fast_group
+                        .tx_rx_dc(&maindevice, TxRxConfig::default())
+                        .await
+                        .expect("TX/RX");
 
                     if response.all_op() {
                         break;
@@ -412,7 +419,10 @@ fn main() -> Result<(), Error> {
                                 next_cycle_wait, ..
                             },
                         ..
-                    } = slow_group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+                    } = slow_group
+                        .tx_rx_dc(&maindevice, TxRxConfig::default())
+                        .await
+                        .expect("TX/RX");
 
                     for subdevice in slow_group.iter(&maindevice) {
                         let mut o = subdevice.outputs_raw_mut();
@@ -442,7 +452,10 @@ fn main() -> Result<(), Error> {
                                 next_cycle_wait, ..
                             },
                         ..
-                    } = fast_group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+                    } = fast_group
+                        .tx_rx_dc(&maindevice, TxRxConfig::default())
+                        .await
+                        .expect("TX/RX");
 
                     for subdevice in fast_group.iter(&maindevice) {
                         let mut o = subdevice.outputs_raw_mut();

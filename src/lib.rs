@@ -18,8 +18,8 @@
 //!
 //! # Examples
 //!
-//! This example increments the output bytes of all detected SubDevices every tick. It is tested on an
-//! EK1100 with output modules but may work on other basic SubDevices.
+//! This example increments the output bytes of all detected SubDevices every tick. It is tested on
+//! an EK1100 with output modules but may work on other basic SubDevices.
 //!
 //! Run with e.g.
 //!
@@ -38,7 +38,8 @@
 //! ```rust,no_run
 //! use env_logger::Env;
 //! use ethercrab::{
-//!     error::Error, std::{TxRxTaskConfig, ethercat_now, tx_rx_task}, MainDevice, MainDeviceConfig, PduStorage, Timeouts
+//!     error::Error, std::{TxRxTaskConfig, ethercat_now, tx_rx_task}, MainDevice, MainDeviceConfig,
+//!     PduStorage, Timeouts, TxRxConfig,
 //! };
 //! use std::{sync::Arc, time::Duration};
 //! use tokio::time::MissedTickBehavior;
@@ -122,7 +123,7 @@
 //!     tick_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 //!
 //!     loop {
-//!         group.tx_rx(&maindevice).await.expect("TX/RX");
+//!         group.tx_rx(&maindevice, TxRxConfig::default()).await.expect("TX/RX");
 //!
 //!         // Increment every output byte for every SubDevice by one
 //!         for mut subdevice in group.iter(&maindevice) {
@@ -202,7 +203,9 @@ pub use subdevice::{
     DcSync, ObjectDescriptionListQuery, ObjectDescriptionListQueryCounts, SubDevice,
     SubDeviceIdentity, SubDevicePdi, SubDeviceRef,
 };
-pub use subdevice_group::{GroupId, SubDeviceGroup, SubDeviceGroupHandle, TxRxResponse};
+pub use subdevice_group::{
+    GroupId, StatusCheckMethod, SubDeviceGroup, SubDeviceGroupHandle, TxRxConfig, TxRxResponse,
+};
 pub use subdevice_state::SubDeviceState;
 pub use timer_factory::Timeouts;
 

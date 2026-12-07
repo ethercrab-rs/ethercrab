@@ -101,7 +101,7 @@ async fn tx_rx_miri() {
             _state: PhantomData,
         };
 
-    let out = group.tx_rx(&maindevice).await;
+    let out = group.tx_rx(&maindevice, TxRxConfig::default()).await;
 
     // No subdevices so no WKC, but success
     assert_eq!(
@@ -146,7 +146,7 @@ fn multi_state_checks_single_frame() {
 
     let subdevices = single_sd.iter();
 
-    let mut checker = StatusChecks::<1>::new(subdevices);
+    let mut checker = StatusChecks::<1>::new(subdevices, StatusCheckMethod::Individual);
 
     checker
         .push_state_check_block(&mut frame)
@@ -193,7 +193,7 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    let mut checker = StatusChecks::<1>::new(subdevices);
+    let mut checker = StatusChecks::<1>::new(subdevices, StatusCheckMethod::Individual);
 
     checker
         .push_state_check_block(&mut frame)
@@ -355,7 +355,7 @@ fn large_group_frame_split() {
         _state: PhantomData::<Op>,
     };
 
-    cassette::block_on(group.tx_rx_dc(&maindevice)).unwrap();
+    cassette::block_on(group.tx_rx_dc(&maindevice, TxRxConfig::default())).unwrap();
 
     stop.store(true, Ordering::Relaxed);
 

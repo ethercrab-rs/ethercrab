@@ -8,7 +8,7 @@
 
 use env_logger::Env;
 use ethercrab::{
-    MainDevice, MainDeviceConfig, PduStorage, SubDeviceGroup, Timeouts, error::Error,
+    MainDevice, MainDeviceConfig, PduStorage, SubDeviceGroup, Timeouts, TxRxConfig, error::Error,
     std::ethercat_now,
 };
 use futures_lite::StreamExt;
@@ -135,7 +135,10 @@ fn main() -> Result<(), Error> {
             el2889.outputs_raw_mut()[1] = 0x80;
 
             loop {
-                let Ok(_) = slow_outputs.tx_rx(&maindevice_slow).await else {
+                let Ok(_) = slow_outputs
+                    .tx_rx(&maindevice_slow, TxRxConfig::default())
+                    .await
+                else {
                     break;
                 };
 
@@ -167,7 +170,7 @@ fn main() -> Result<(), Error> {
             let mut fast_cycle_time = smol::Timer::interval(Duration::from_millis(5));
 
             loop {
-                let Ok(_) = fast_outputs.tx_rx(&maindevice).await else {
+                let Ok(_) = fast_outputs.tx_rx(&maindevice, TxRxConfig::default()).await else {
                     break;
                 };
 

@@ -23,7 +23,7 @@
 async fn main() -> Result<(), ethercrab::error::Error> {
     use env_logger::Env;
     use ethercrab::{
-        MainDevice, MainDeviceConfig, PduStorage, Timeouts,
+        MainDevice, MainDeviceConfig, PduStorage, Timeouts, TxRxConfig,
         error::Error,
         std::{TxRxTaskConfig, ethercat_now, tx_rx_task_blocking},
     };
@@ -179,7 +179,10 @@ async fn main() -> Result<(), ethercrab::error::Error> {
             break;
         }
 
-        group.tx_rx(&maindevice).await.expect("TX/RX");
+        group
+            .tx_rx(&maindevice, TxRxConfig::default())
+            .await
+            .expect("TX/RX");
 
         // Increment every output byte for every SubDevice by one.
         for subdevice in group.iter(&maindevice) {

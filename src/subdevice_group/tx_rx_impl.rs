@@ -4,7 +4,7 @@ use crate::{
     Command, MainDevice, RegisterAddress, SubDeviceGroup, TxRxResponse,
     error::Error,
     fmt,
-    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StatusChecks},
+    subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StatusChecks, TxRxConfig},
 };
 use core::time::Duration;
 use ethercrab_wire::EtherCrabWireRead;
@@ -21,6 +21,7 @@ where
     async fn tx_rx_internal<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
+        config: TxRxConfig,
         mut dc_ref: Option<u16>,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
         let mut pdi_lock = self.pdi.write();
@@ -30,7 +31,10 @@ where
         let mut extra = None;
 
         let mut subdevice_states = heapless::Vec::new();
-        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
+        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(
+            self.inner().subdevices.iter(),
+            config.status_check_method,
+        );
 
         loop {
             let mut frame = maindevice.pdu_loop.alloc_frame()?;
@@ -135,6 +139,7 @@ where
     pub async fn tx_rx<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
+        config: TxRxConfig,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES>, Error> {
         fmt::trace!(
             "Group TX/RX, start address {:#010x}, data len {}, of which read bytes: {}",
@@ -143,7 +148,7 @@ where
             self.read_pdi_len
         );
 
-        let response = self.tx_rx_internal(maindevice, None).await?;
+        let response = self.tx_rx_internal(maindevice, config, None).await?;
 
         Ok(TxRxResponse {
             working_counter: response.working_counter,
@@ -173,8 +178,9 @@ where
     pub async fn tx_rx_sync_system_time<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
+        config: TxRxConfig,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, Option<u64>>, Error> {
-        self.tx_rx_internal(maindevice, maindevice.dc_ref_address())
+        self.tx_rx_internal(maindevice, config, maindevice.dc_ref_address())
             .await
     }
 }
@@ -209,7 +215,7 @@ where
     /// #     error::Error,
     /// #     subdevice_group::{CycleInfo, DcConfiguration, TxRxResponse},
     /// #     std::ethercat_now,
-    /// #     MainDevice, MainDeviceConfig, PduStorage, Timeouts, DcSync,
+    /// #     MainDevice, MainDeviceConfig, PduStorage, Timeouts, DcSync, TxRxConfig
     /// # };
     /// # use std::time::{Duration, Instant};
     /// # const MAX_SUBDEVICES: usize = 16;
@@ -266,7 +272,7 @@ where
     ///             next_cycle_wait, ..
     ///         },
     ///         ..
-    ///     } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+    ///     } = group.tx_rx_dc(&maindevice, TxRxConfig::default()).await.expect("TX/RX");
     ///
     ///     if response.all_op() {
     ///         break;
@@ -285,7 +291,7 @@ where
     ///             next_cycle_wait, ..
     ///         },
     ///         ..
-    ///     } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+    ///     } = group.tx_rx_dc(&maindevice, TxRxConfig::default()).await.expect("TX/RX");
     ///
     ///     // Process data computations happen here
     ///
@@ -297,9 +303,10 @@ where
     pub async fn tx_rx_dc<'sto>(
         &self,
         maindevice: &'sto MainDevice<'sto>,
+        config: TxRxConfig,
     ) -> Result<TxRxResponse<MAX_SUBDEVICES, CycleInfo>, Error> {
         let response = self
-            .tx_rx_internal(maindevice, maindevice.dc_ref_address())
+            .tx_rx_internal(maindevice, config, maindevice.dc_ref_address())
             .await?;
 
         let time = response.extra.unwrap_or(0);

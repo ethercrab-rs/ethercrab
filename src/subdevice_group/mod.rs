@@ -134,6 +134,43 @@ pub struct CycleInfo {
     pub cycle_start_offset: Duration,
 }
 
+/// How group SubDevice status checks should be fetched.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub enum StatusCheckMethod {
+    /// Send an `FPRD` for each SubDevice in the group.
+    ///
+    /// This is the default and suggested method when the network overhead is acceptable. This
+    /// method will send an `FPRD` PDU for each SubDevice in the group, which allows accurately
+    /// reporting the status of every SubDevice in the group.
+    #[default]
+    Individual,
+
+    /// Send a single `BRD` (Broadcast Read) to get a bitwise ORed status of the whole network.
+    ///
+    /// This method is recommended for applications that favour performance over granular status
+    /// checks. It sends a single `BRD` that reads the status of the entire network, therefore **it
+    /// is recommended that this method is only used in applications with a single SubDevice
+    /// group**, otherwise SubDevice status reporting may be innaccurate.
+    ///
+    /// Using this method, all items returned from a `tx_rx_*` call in
+    /// [`TxRxResponse::subdevice_states`] will be set to the same value.
+    Broadcast,
+
+    /// Disable sending any status checks at all.
+    ///
+    /// If SubDevice statuses are not checked or can otherwise be ignored for an application, using
+    /// this method will not send any additional EtherCAT PDUs with cyclic group data transfers. Use
+    /// this method for best performance, but note that any SubDevice state changes will not be
+    /// reported.
+    Disabled,
+}
+
+/// Cyclic data transfer configuration.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub struct TxRxConfig {
+    status_check_method: StatusCheckMethod,
+}
+
 /// A group of one or more EtherCAT SubDevices.
 ///
 /// Groups are created during EtherCrab initialisation, and are the only way to access individual
@@ -582,6 +619,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S> Default
     }
 }
 
+// Common methods for all states
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
     SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, S, DC>
 {
@@ -607,7 +645,10 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
     ) -> Result<bool, Error> {
         fmt::trace!("Check group state");
 
-        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(self.inner().subdevices.iter());
+        let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(
+            self.inner().subdevices.iter(),
+            StatusCheckMethod::Individual,
+        );
 
         // Send as many frames as required to check statuses of all SubDevices
         loop {
@@ -753,31 +794,44 @@ where
 struct StatusChecks<'a, const MAX_SUBDEVICES: usize> {
     subdevices: core::slice::Iter<'a, crate::SubDevice>,
     done_pushing: bool,
+    method: StatusCheckMethod,
 }
 
 impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
-    fn new(subdevices: core::slice::Iter<'a, crate::SubDevice>) -> Self {
+    fn new(subdevices: core::slice::Iter<'a, crate::SubDevice>, method: StatusCheckMethod) -> Self {
         Self {
             subdevices,
+            method,
             done_pushing: false,
         }
     }
 
     fn push_state_check_block(&mut self, frame: &mut CreatedFrame<'_>) -> Result<(), Error> {
-        while frame.can_push_pdu_payload(AlControl::PACKED_LEN) {
-            let Some(sd) = self.subdevices.next() else {
-                self.done_pushing = true;
+        match self.method {
+            StatusCheckMethod::Individual => {
+                while frame.can_push_pdu_payload(AlControl::PACKED_LEN) {
+                    let Some(sd) = self.subdevices.next() else {
+                        self.done_pushing = true;
 
-                break;
-            };
+                        break;
+                    };
 
-            // A too-long error here should be unreachable as we check if the payload can be
-            // pushed in the loop condition.
-            frame.push_pdu(
-                Command::fprd(sd.configured_address(), RegisterAddress::AlStatus.into()).into(),
-                (),
-                Some(AlControl::PACKED_LEN as u16),
-            )?;
+                    // A too-long error here should be unreachable as we check if the payload can be
+                    // pushed in the loop condition.
+                    frame.push_pdu(
+                        Command::fprd(sd.configured_address(), RegisterAddress::AlStatus.into())
+                            .into(),
+                        (),
+                        Some(AlControl::PACKED_LEN as u16),
+                    )?;
+                }
+            }
+            StatusCheckMethod::Broadcast => {
+                todo!("Broadcast read method")
+            }
+            StatusCheckMethod::Disabled => {
+                // Do nothing: status checks are completely disabled
+            }
         }
 
         Ok(())
@@ -807,13 +861,23 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
         pdus: &mut ReceivedPduIter<'_>,
         desired_state: SubDeviceState,
     ) -> Result<bool, Error> {
-        for state_check_pdu in pdus {
-            let state_check_pdu = state_check_pdu?;
+        match self.method {
+            StatusCheckMethod::Individual => {
+                for state_check_pdu in pdus {
+                    let state_check_pdu = state_check_pdu?;
 
-            let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
+                    let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
 
-            if ctrl.state != desired_state {
-                return Ok(false);
+                    if ctrl.state != desired_state {
+                        return Ok(false);
+                    }
+                }
+            }
+            StatusCheckMethod::Broadcast => {
+                todo!("BRD method")
+            }
+            StatusCheckMethod::Disabled => {
+                // Do nothing: status checks are disabled so we just return true
             }
         }
 

@@ -13,7 +13,9 @@ use embassy_stm32::{
     time::Hertz,
 };
 use embassy_time::{Duration, Instant, Timer};
-use ethercrab::{MainDevice, MainDeviceConfig, PduRx, PduStorage, PduTx, SendableFrame, Timeouts};
+use ethercrab::{
+    MainDevice, MainDeviceConfig, PduRx, PduStorage, PduTx, SendableFrame, Timeouts, TxRxConfig,
+};
 use panic_probe as _;
 use static_cell::StaticCell;
 
@@ -193,7 +195,7 @@ async fn main(spawner: Spawner) {
     }
 
     loop {
-        defmt::unwrap!(group.tx_rx(&maindevice).await);
+        defmt::unwrap!(group.tx_rx(&maindevice, TxRxConfig::default()).await);
 
         // Increment every output byte for every SubDevice by one
         for subdevice in group.iter(&maindevice) {
