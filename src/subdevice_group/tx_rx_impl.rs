@@ -31,6 +31,7 @@ where
         let mut extra = None;
 
         let mut subdevice_states = heapless::Vec::new();
+        let _ = subdevice_states.resize_default(self.len());
         let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(
             self.inner().subdevices.iter(),
             config.status_check_method,
