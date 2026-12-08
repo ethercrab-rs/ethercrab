@@ -154,7 +154,7 @@ impl<const N: usize, const DATA: usize> PduStorage<N, DATA> {
         ))
     }
 
-    fn as_ref(&self) -> PduStorageRef<'_> {
+    pub(crate) fn as_ref(&self) -> PduStorageRef<'_> {
         PduStorageRef {
             frames: unsafe { NonNull::new_unchecked(self.frames.get().cast()) },
             frame_element_stride: Layout::array::<FrameElement<DATA>>(N).unwrap().size() / N,
@@ -199,7 +199,7 @@ impl<'sto> PduStorageRef<'sto> {
     }
 
     /// Allocate a PDU frame with the given command and data length.
-    pub(in crate::pdu_loop) fn alloc_frame(&self) -> Result<CreatedFrame<'sto>, Error> {
+    pub(crate) fn alloc_frame(&self) -> Result<CreatedFrame<'sto>, Error> {
         // Find next frame that is not currently in use.
         //
         // Escape hatch: we'll only loop through the frame storage array twice to put an upper
