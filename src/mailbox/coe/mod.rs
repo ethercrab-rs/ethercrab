@@ -71,115 +71,12 @@ where
             .send(self.subdevice.maindevice, &request.pack().as_ref())
             .await?;
 
-        let mut response = self
+        let response = self
             .subdevice
             .wait_for_mailbox_response(&read_mailbox)
             .await?;
 
-        /// A super generalised version of the various header shapes for responses, extracting only
-        /// what we need in this method.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireRead)]
-        #[wire(bytes = 12)]
-        struct HeadersRaw {
-            #[wire(bytes = 6)]
-            header: MailboxHeader,
-
-            #[wire(bytes = 2)]
-            coe_header: CoeHeader,
-
-            #[wire(pre_skip = 5, bits = 3)]
-            command: CoeCommand,
-
-            // 9 bytes up to here
-
-            // SAFETY: These fields will be garbage (but not invalid) if the response is NOT an
-            // abort transfer request. Use with caution!
-            #[wire(bytes = 2)]
-            address: u16,
-            #[wire(bytes = 1)]
-            sub_index: u8,
-        }
-
-        let headers = HeadersRaw::unpack_from_slice(&response)?;
-
-        assert_ne!(headers.coe_header.service, CoeService::Emergency);
-
-        if headers.coe_header.service == CoeService::Emergency {
-            #[derive(Debug, Copy, Clone, ethercrab_wire::EtherCrabWireRead)]
-            #[wire(bytes = 8)]
-            struct EmergencyData {
-                #[wire(bytes = 2)]
-                error_code: u16,
-                #[wire(bytes = 1)]
-                error_register: u8,
-                #[wire(bytes = 5)]
-                extra_data: [u8; 5],
-            }
-
-            response.trim_front(HeadersRaw::PACKED_LEN);
-
-            let decoded = EmergencyData::unpack_from_slice(&response)?;
-
-            #[cfg(not(feature = "defmt"))]
-            fmt::error!(
-                "Mailbox emergency code {:#06x}, register {:#04x}, data {:#04x?}",
-                decoded.error_code,
-                decoded.error_register,
-                decoded.extra_data
-            );
-            #[cfg(feature = "defmt")]
-            fmt::error!(
-                "Mailbox emergency code {:#06x}, register {:#04x}, data {=[u8]}",
-                decoded.error_code,
-                decoded.error_register,
-                decoded.extra_data
-            );
-
-            Err(Error::Mailbox(MailboxError::Emergency {
-                error_code: decoded.error_code,
-                error_register: decoded.error_register,
-            }))
-        } else if headers.command == CoeCommand::Abort {
-            // ETG 1000.6 §5.6.2.7.1 Table 40
-            response.trim_front(HeadersRaw::PACKED_LEN);
-            let code = CoeAbortCode::unpack_from_slice(&response)?;
-
-            fmt::error!(
-                "Mailbox error for SubDevice {:#06x} (supports complete access: {}): {}",
-                self.subdevice.configured_address(),
-                self.subdevice.config.mailbox.complete_access,
-                code
-            );
-
-            Err(Error::Mailbox(MailboxError::Aborted {
-                code,
-                address: headers.address,
-                sub_index: headers.sub_index,
-            }))
-        }
-        // Validate that the mailbox response is to the request we just sent
-        else if headers.header.mailbox_type != MailboxType::Coe
-            || !request.validate_response(headers.address, headers.sub_index)
-        {
-            fmt::error!(
-                "Invalid SDO response. Type: {:?} (expected {:?}), index {}, subindex {}",
-                headers.header.mailbox_type,
-                MailboxType::Coe,
-                headers.address,
-                headers.sub_index,
-            );
-
-            Err(Error::Mailbox(MailboxError::SdoResponseInvalid {
-                address: headers.address,
-                sub_index: headers.sub_index,
-            }))
-        } else {
-            let headers = R::unpack_from_slice(&response)?;
-
-            response.trim_front(HeadersRaw::PACKED_LEN);
-
-            Ok((headers, response))
-        }
+        process_read_response(&self.subdevice, request, response)
     }
 
     /// Handle submitting to mailboxes for the SDO Information service.
@@ -585,5 +482,164 @@ where
                 Error::Pdu(PduError::Decode)
             })
             .map(Some)
+    }
+}
+
+/// Process a mailbox response.
+///
+/// Split out from other methods so it can be unit tested.
+fn process_read_response<'maindevice, R>(
+    subdevice: &SubDevice,
+    request: R,
+    mut response: ReceivedPdu<'maindevice>,
+) -> Result<(R, ReceivedPdu<'maindevice>), Error>
+where
+    R: CoeServiceRequest + Debug,
+{
+    /// A super generalised version of the various header shapes for responses, extracting only
+    /// what we need in this method.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireRead)]
+    #[wire(bytes = 12)]
+    struct HeadersRaw {
+        #[wire(bytes = 6)]
+        header: MailboxHeader,
+
+        #[wire(bytes = 2)]
+        coe_header: CoeHeader,
+
+        #[wire(pre_skip = 5, bits = 3)]
+        command: CoeCommand,
+
+        // 9 bytes up to here
+
+        // SAFETY: These fields will be garbage (but not invalid) if the response is NOT an
+        // abort transfer request. Use with caution!
+        #[wire(bytes = 2)]
+        address: u16,
+        #[wire(bytes = 1)]
+        sub_index: u8,
+    }
+
+    let headers = HeadersRaw::unpack_from_slice(&response)?;
+
+    if headers.coe_header.service == CoeService::Emergency {
+        #[derive(Debug, Copy, Clone, ethercrab_wire::EtherCrabWireRead)]
+        #[wire(bytes = 8)]
+        struct EmergencyData {
+            #[wire(bytes = 2)]
+            error_code: u16,
+            #[wire(bytes = 1)]
+            error_register: u8,
+            #[wire(bytes = 5)]
+            extra_data: [u8; 5],
+        }
+
+        response.trim_front(HeadersRaw::PACKED_LEN);
+
+        let decoded = EmergencyData::unpack_from_slice(&response)?;
+
+        #[cfg(not(feature = "defmt"))]
+        fmt::error!(
+            "Mailbox emergency code {:#06x}, register {:#04x}, data {:#04x?}",
+            decoded.error_code,
+            decoded.error_register,
+            decoded.extra_data
+        );
+        #[cfg(feature = "defmt")]
+        fmt::error!(
+            "Mailbox emergency code {:#06x}, register {:#04x}, data {=[u8]}",
+            decoded.error_code,
+            decoded.error_register,
+            decoded.extra_data
+        );
+
+        Err(Error::Mailbox(MailboxError::Emergency {
+            error_code: decoded.error_code,
+            error_register: decoded.error_register,
+        }))
+    } else if headers.command == CoeCommand::Abort {
+        // ETG 1000.6 §5.6.2.7.1 Table 40
+        response.trim_front(HeadersRaw::PACKED_LEN);
+        let code = CoeAbortCode::unpack_from_slice(&response)?;
+
+        fmt::error!(
+            "Mailbox error for SubDevice {:#06x} (supports complete access: {}): {}",
+            subdevice.configured_address(),
+            subdevice.config.mailbox.complete_access,
+            code
+        );
+
+        Err(Error::Mailbox(MailboxError::Aborted {
+            code,
+            address: headers.address,
+            sub_index: headers.sub_index,
+        }))
+    }
+    // Validate that the mailbox response is to the request we just sent
+    else if headers.header.mailbox_type != MailboxType::Coe
+        || !request.validate_response(headers.address, headers.sub_index)
+    {
+        fmt::error!(
+            "Invalid SDO response. Type: {:?} (expected {:?}), index {}, subindex {}",
+            headers.header.mailbox_type,
+            MailboxType::Coe,
+            headers.address,
+            headers.sub_index,
+        );
+
+        Err(Error::Mailbox(MailboxError::SdoResponseInvalid {
+            address: headers.address,
+            sub_index: headers.sub_index,
+        }))
+    } else {
+        let headers = R::unpack_from_slice(&response)?;
+
+        response.trim_front(HeadersRaw::PACKED_LEN);
+
+        Ok((headers, response))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::{marker::PhantomData, ptr::NonNull};
+
+    #[test]
+    fn decode_emergency() {
+        // Emergency SDO response
+        // Data taken from https://github.com/OpenEtherCATsociety/SOEM/issues/970, packet 14
+        let mut pdu_data: [u8; _] = [
+            0x42, 0x00, // Header, SDO len 66 bytes
+            0x00, 0x00, // Address, always zero for MainDevice-driven comms
+            0x00, 0x43, // Priority, mailbox type
+            0x00, // Mailbox counter
+            0x10, 0x02, 0xe8, 0x01, 0x00, 0x10, 0x01, 0xfe, 0xff, 0x80, 0x64, 0xea, 0xe2, 0x60,
+            0x59, 0x00, 0x00, 0x2e, 0x20, 0x52, 0x53, 0x64, 0x6f, 0x52, 0x65, 0x71, 0x20, 0x31,
+            0x30, 0x30, 0x30, 0x2f, 0x30, 0x30, 0x20, 0x52, 0x65, 0x73, 0x75, 0x6c, 0x74, 0x20,
+            0x30, 0x20, 0x41, 0x62, 0x6f, 0x72, 0x74, 0x20, 0x30, 0x78, 0x30, 0x35, 0x30, 0x34,
+            0x30, 0x30, 0x30, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+
+        let pdu = ReceivedPdu {
+            data_start: NonNull::new(pdu_data.as_mut_ptr()).expect("ptr"),
+            len: pdu_data.len(),
+            working_counter: 1,
+            _storage: PhantomData,
+        };
+
+        let subdevice = SubDevice::default();
+
+        // Just make a whatever request
+        let request = SdoExpedited::download(0u8, 0x0000, SubIndex::Index(0x00), [0u8; 4], 5);
+
+        assert_eq!(
+            process_read_response(&subdevice, request, pdu),
+            Err(Error::Mailbox(MailboxError::Emergency {
+                error_code: 0x0110,
+                error_register: 0xfe
+            })),
+            "test data should be processed as an emergency response"
+        );
     }
 }
