@@ -232,12 +232,15 @@ impl<'sto> Iterator for ReceivedPduIter<'sto> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct ReceivedPdu<'sto> {
-    data_start: NonNull<u8>,
-    len: usize,
+    /// A pointer to the PDU payload, i.e. the bytes following the [`PduHeader`].
+    pub(crate) data_start: NonNull<u8>,
+
+    /// Length of payload excluding working counter bytes.
+    pub(crate) len: usize,
     pub(crate) working_counter: u16,
-    _storage: PhantomData<&'sto ()>,
+    pub(crate) _storage: PhantomData<&'sto ()>,
 }
 
 impl ReceivedPdu<'_> {
