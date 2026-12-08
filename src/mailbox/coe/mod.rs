@@ -606,6 +606,7 @@ mod tests {
     use core::{marker::PhantomData, ptr::NonNull};
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn decode_emergency() {
         // Emergency SDO response
         // Data taken from https://github.com/OpenEtherCATsociety/SOEM/issues/970, packet 14
