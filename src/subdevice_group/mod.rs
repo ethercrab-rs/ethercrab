@@ -168,7 +168,8 @@ pub enum StatusCheckMethod {
 /// Cyclic data transfer configuration.
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
 pub struct TxRxConfig {
-    status_check_method: StatusCheckMethod,
+    /// Status check method.
+    pub status_check_method: StatusCheckMethod,
 }
 
 /// A group of one or more EtherCAT SubDevices.
@@ -807,6 +808,10 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
     }
 
     fn push_state_check_block(&mut self, frame: &mut CreatedFrame<'_>) -> Result<(), Error> {
+        if self.done_pushing {
+            return Ok(());
+        }
+
         match self.method {
             StatusCheckMethod::Individual => {
                 while frame.can_push_pdu_payload(AlControl::PACKED_LEN) {
@@ -827,10 +832,19 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
                 }
             }
             StatusCheckMethod::Broadcast => {
-                todo!("Broadcast read method")
+                frame.push_pdu(
+                    Command::brd(RegisterAddress::AlStatus.into()).into(),
+                    (),
+                    Some(AlControl::PACKED_LEN as u16),
+                )?;
+
+                // Only push broadcast once
+                self.done_pushing = true;
             }
             StatusCheckMethod::Disabled => {
                 // Do nothing: status checks are completely disabled
+
+                self.done_pushing = true;
             }
         }
 
@@ -839,18 +853,36 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
 
     /// Take an iterator of PDUs assumed to contain status responses and push them into the state
     /// list.
+    ///
+    /// `states`` MUST be set to the length of the group, otherwise no statuses will be filled.
     fn collect_responses(
-        &self,
+        &mut self,
         pdus: &mut ReceivedPduIter<'_>,
         states: &mut heapless::Vec<SubDeviceState, MAX_SUBDEVICES>,
     ) -> Result<(), Error> {
-        for state_check_pdu in pdus {
-            let state_check_pdu = state_check_pdu?;
+        match self.method {
+            StatusCheckMethod::Individual => {
+                for state_check_pdu in pdus {
+                    let state_check_pdu = state_check_pdu?;
 
-            let state = AlControl::unpack_from_slice(&state_check_pdu)?;
+                    let state = AlControl::unpack_from_slice(&state_check_pdu)?;
 
-            let _ = states.push(state.state);
-        }
+                    let _ = states.push(state.state);
+                }
+            }
+            StatusCheckMethod::Broadcast => {
+                let state_check_pdu = pdus.next().ok_or(Error::Internal)??;
+
+                let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
+
+                // states MUST be set to the length of the group, otherwise this will fill 0 slots
+                states.fill(ctrl.state);
+            }
+            StatusCheckMethod::Disabled => {
+                // Noop: no state checks were pushed during TX construction, so nothing is present
+                // in the RX.
+            }
+        };
 
         Ok(())
     }
@@ -874,7 +906,13 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
                 }
             }
             StatusCheckMethod::Broadcast => {
-                todo!("BRD method")
+                let state_check_pdu = pdus.next().ok_or(Error::Internal)??;
+
+                let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
+
+                if ctrl.state != desired_state {
+                    return Ok(false);
+                }
             }
             StatusCheckMethod::Disabled => {
                 // Do nothing: status checks are disabled so we just return true

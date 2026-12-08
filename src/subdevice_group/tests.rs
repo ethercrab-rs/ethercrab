@@ -220,6 +220,13 @@ fn multi_state_checks_space_left_over() {
     );
 }
 
+fn sd(addr: u16) -> SubDevice {
+    SubDevice {
+        configured_address: addr,
+        ..SubDevice::default()
+    }
+}
+
 // This records the behaviour of a DC setup of the following 16 SubDevices:
 //
 // - EK1100
@@ -308,13 +315,6 @@ fn large_group_frame_split() {
             }
         }
     });
-
-    fn sd(addr: u16) -> SubDevice {
-        SubDevice {
-            configured_address: addr,
-            ..SubDevice::default()
-        }
-    }
 
     let subdevices = heapless::Vec::<_, MAX_SUBDEVICES>::from_slice(&[
         sd(0x1000),
@@ -425,4 +425,41 @@ fn large_group_frame_split() {
 
     // 4th frame should be empty as we only sent 3
     assert_eq!(b.into_pdu_iter().count(), 0);
+}
+
+#[test]
+fn brd_push_once() {
+    crate::test_logger();
+
+    const MAX_FRAMES: usize = 1;
+    // 32 bytes will fail to push two BRDs with Pdu(TooLong), but the correct behaviour is to only
+    // push one PDU anyway
+    const MAX_PDU_DATA: usize = 32;
+    const MAX_SUBDEVICES: usize = 8;
+
+    let pdu_storage: PduStorage<MAX_FRAMES, MAX_PDU_DATA> = PduStorage::new();
+
+    let mut frame = pdu_storage.as_ref().alloc_frame().expect("no frame");
+
+    let subdevices =
+        heapless::Vec::<_, MAX_SUBDEVICES>::from_slice(&[sd(0x1000), sd(0x1001)]).unwrap();
+
+    let mut brd_check =
+        StatusChecks::<MAX_SUBDEVICES>::new(subdevices.iter(), StatusCheckMethod::Broadcast);
+
+    brd_check
+        .push_state_check_block(&mut frame)
+        .expect("bad push");
+    // Only one BRD check should be pushed
+    brd_check
+        .push_state_check_block(&mut frame)
+        .expect("bad push");
+
+    let pdu = frame.test_only_inner().pdu_buf();
+
+    assert_eq!(
+        pdu,
+        &[7, 0, 0, 0, 48, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,],
+        "only one BRD should have been pushed"
+    );
 }
