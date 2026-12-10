@@ -30,7 +30,7 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   feature by default. Add `features = [ "io-uring" ]` to `Cargo.toml` to reenable.
 - [#405](https://github.com/ethercrab-rs/ethercrab/pull/405) `tx_rx_dc` no longer sends `FRMW` DC
   sync PDUs if no DC-supporting SubDevice is found.
-- [#411](https://github.com/ethercrab-rs/ethercrab/pull/411) `MainDevice::init` and
+- [#411](https://github.com/ethercrab-rs/ethercrab/pull/411) **(breaking)** `MainDevice::init` and
   `MainDevice::init_single_group` no longer bring the group up to PREOP and instead leave it in INIT
   for greater flexibility. Add `.into_pre_op(&maindevice)` to move the group to PREOP after calling
   `init`.
