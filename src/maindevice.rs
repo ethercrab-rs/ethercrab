@@ -167,7 +167,7 @@ impl<'sto> MainDevice<'sto> {
         Ok(())
     }
 
-    /// Detect SubDevices, set their configured station addresses and assign them assign to groups.
+    /// Detect SubDevices, set their configured station addresses and assign them to groups.
     ///
     /// This method will request and wait for all SubDevices to be in `INIT` before returning.
     ///
