@@ -93,7 +93,7 @@ target_steps_linux_musl: &target_steps_linux_musl
     # - run: cargo build --target $TARGET --features xdp
     - run: cargo build --target $TARGET --features io-uring
     - save_cache:
-        key: v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
           - /home/circleci/.cargo/registry
