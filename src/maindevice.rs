@@ -17,12 +17,10 @@ use crate::{
     timer_factory::IntoTimeout,
 };
 use core::{
-    cell::UnsafeCell,
     mem::size_of,
     sync::atomic::{AtomicU16, AtomicU32, Ordering},
 };
 use ethercrab_wire::{EtherCrabWireSized, EtherCrabWireWrite};
-use heapless::index_map::FnvIndexMap;
 
 /// The main EtherCAT controller.
 ///
@@ -304,20 +302,12 @@ impl<'sto> MainDevice<'sto> {
 
         // This block is to reduce the lifetime of the groups map references
         {
-            // A unique list of groups so we can iterate over them and assign consecutive PDIs to each
-            // one.
-            let mut group_map = FnvIndexMap::<_, _, MAX_SUBDEVICES>::new();
-
             while let Some(subdevice) = subdevices.pop_front() {
                 let group = group_filter(&groups, &subdevice)?;
 
                 // SAFETY: This mutates the internal SubDevice list, so a reference to `group` may not be
                 // held over this line.
                 unsafe { group.push(subdevice)? };
-
-                group_map
-                    .insert(usize::from(group.id()), UnsafeCell::new(group))
-                    .map_err(|_| Error::Capacity(Item::Group))?;
             }
         }
 
