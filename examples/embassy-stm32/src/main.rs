@@ -176,6 +176,8 @@ async fn main(spawner: Spawner) {
             .await
     );
 
+    let group = defmt::unwrap!(group.into_pre_op(&maindevice).await);
+
     defmt::info!("Discovered {} SubDevices", group.len());
 
     let group = defmt::unwrap!(group.into_op(&maindevice).await);

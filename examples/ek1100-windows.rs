@@ -129,7 +129,10 @@ async fn main() -> Result<(), ethercrab::error::Error> {
     let group = maindevice
         .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(ethercat_now)
         .await
-        .expect("Init");
+        .expect("Init")
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop");
 
     log::info!("Discovered {} SubDevices", group.len());
 

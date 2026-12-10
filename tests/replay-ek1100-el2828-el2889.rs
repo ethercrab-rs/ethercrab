@@ -73,10 +73,16 @@ async fn replay_ek1100_el2828_el2889() -> Result<(), Error> {
     } = groups;
 
     let slow_outputs = slow_outputs
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop")
         .into_op(&maindevice)
         .await
         .expect("Slow into OP");
     let fast_outputs = fast_outputs
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop")
         .into_op(&maindevice)
         .await
         .expect("Fast into OP");

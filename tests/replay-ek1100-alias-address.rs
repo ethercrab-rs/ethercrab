@@ -47,7 +47,10 @@ async fn replay_ek1100_alias_address() -> Result<(), Error> {
     let mut group = maindevice
         .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(|| 0)
         .await
-        .expect("Init");
+        .expect("Init")
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop");
 
     log::debug!("Init complete");
 

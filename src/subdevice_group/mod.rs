@@ -143,7 +143,7 @@ pub struct SubDeviceGroup<
     const MAX_SUBDEVICES: usize,
     const MAX_PDI: usize,
     R: RawRwLock = crate::DefaultLock,
-    S = PreOp,
+    S = Init,
     DC = NoDc,
 > {
     id: GroupId,
@@ -155,6 +155,41 @@ pub struct SubDeviceGroup<
     inner: MySyncUnsafeCell<GroupInner<MAX_SUBDEVICES>>,
     dc_conf: DC,
     _state: PhantomData<S>,
+}
+
+// INIT state
+impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
+    SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>
+{
+    /// Configure all SubDevices in the group and place them in PRE-OP.
+    // Clippy: shush
+    #[allow(clippy::wrong_self_convention)]
+    pub async fn into_pre_op<'sto>(
+        mut self,
+        maindevice: &'sto MainDevice<'sto>,
+    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, PreOp, DC>, Error> {
+        let inner = self.inner.get_mut();
+
+        // Set the starting position in the PDI for this group's segment
+        inner.pdi_start = maindevice.bump_pdi_start(MAX_PDI as u32);
+
+        fmt::debug!(
+            "Going to configure group with {} SubDevice(s), starting PDI offset {:#08x}",
+            inner.subdevices.len(),
+            inner.pdi_start.start_address
+        );
+
+        // Configure master read PDI mappings in the first section of the PDI
+        for subdevice in inner.subdevices.iter_mut() {
+            let mut subdevice_config =
+                SubDeviceRef::new(maindevice, subdevice.configured_address(), subdevice);
+
+            // TODO: Move PRE-OP transition out of this so we can do it for the group just once
+            subdevice_config.configure_mailboxes().await?;
+        }
+
+        self.transition_to(maindevice, SubDeviceState::PreOp).await
+    }
 }
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
@@ -211,7 +246,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         self.pdi_len = (pdi_position.start_address - inner.pdi_start.start_address) as usize;
 
         fmt::debug!(
-            "Group PDI length: start {:#010x}, {} total bytes ({} input bytes)",
+            "Group PDI: start {:#010x}, {} total bytes ({} input bytes)",
             inner.pdi_start.start_address,
             self.pdi_len,
             self.read_pdi_len

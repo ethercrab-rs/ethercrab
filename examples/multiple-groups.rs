@@ -110,6 +110,9 @@ fn main() -> Result<(), Error> {
             fast_outputs,
         } = groups;
 
+        let slow_outputs = slow_outputs.into_pre_op(&maindevice).await.expect("Preop");
+        let fast_outputs = fast_outputs.into_pre_op(&maindevice).await.expect("Preop");
+
         let maindevice_slow = maindevice.clone();
 
         let slow_task = async {
