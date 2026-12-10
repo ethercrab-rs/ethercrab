@@ -77,7 +77,7 @@ fn main() -> Result<(), Error> {
     .expect("Main thread prio");
 
     smol::block_on(async {
-        let (mut slow_group, mut fast_group) = maindevice
+        let (slow_group, fast_group) = maindevice
             .init::<MAX_SUBDEVICES, (SubDeviceGroup<1, 32>, SubDeviceGroup<1, 32>)>(
                 ethercat_now,
                 Default::default(),
@@ -91,6 +91,9 @@ fn main() -> Result<(), Error> {
             )
             .await
             .expect("Init");
+
+        let mut slow_group = slow_group.into_pre_op(&maindevice).await.expect("Preop");
+        let mut fast_group = fast_group.into_pre_op(&maindevice).await.expect("Preop");
 
         for mut subdevice in slow_group.iter_mut(&maindevice) {
             // Sync mode 02 = SYNC0

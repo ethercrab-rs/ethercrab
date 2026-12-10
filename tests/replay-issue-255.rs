@@ -47,7 +47,10 @@ async fn replay_issue_255() -> Result<(), Error> {
     let group = maindevice
         .init_single_group::<MAX_SUBDEVICES, MAX_PDI>(time_zero)
         .await
-        .expect("Init");
+        .expect("Init")
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop");
 
     let group = group.into_op(&maindevice).await.expect("Slow into OP");
 

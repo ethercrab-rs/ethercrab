@@ -732,7 +732,8 @@ where
     /// # let mut group = maindevice
     /// #     .init_single_group::<8, 8>(ethercat_now)
     /// #     .await
-    /// #     .expect("Init");
+    /// #     .expect("Init")
+    /// #     .into_pre_op(&maindevice).await.expect("Preop");
     /// let subdevice = group.subdevice(&maindevice, 0).expect("No subdevice!");
     ///
     /// // This is equivalent to...
@@ -777,8 +778,8 @@ where
     /// # async {
     /// # let mut group = maindevice
     /// #     .init_single_group::<8, 8>(ethercat_now)
-    /// #     .await
-    /// #     .expect("Init");
+    /// #     .await.expect("Init")
+    /// #     .into_pre_op(&maindevice).await.expect("Preop");
     /// let subdevice = group.subdevice(&maindevice, 0).expect("No subdevice!");
     ///
     /// // Reading the TxPDO assignment

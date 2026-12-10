@@ -120,7 +120,10 @@ fn main() -> Result<(), Error> {
         let mut group = maindevice
             .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(ethercat_now)
             .await
-            .expect("Init");
+            .expect("Init")            .into_pre_op(&maindevice)
+            .await
+            .expect("Preop");
+
 
         // The group will be in PRE-OP at this point
 

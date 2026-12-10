@@ -19,7 +19,7 @@ use crate::{
 use core::{
     cell::UnsafeCell,
     mem::size_of,
-    sync::atomic::{AtomicU16, Ordering},
+    sync::atomic::{AtomicU16, AtomicU32, Ordering},
 };
 use ethercrab_wire::{EtherCrabWireSized, EtherCrabWireWrite};
 use heapless::index_map::FnvIndexMap;
@@ -42,6 +42,9 @@ pub struct MainDevice<'sto> {
     ///
     /// If no DC subdevices are found, this will be `0`.
     dc_reference_configured_address: AtomicU16,
+
+    /// The current PDI address offset to start a group's PDI from.
+    pdi_position: AtomicU32,
     pub(crate) timeouts: Timeouts,
     pub(crate) config: MainDeviceConfig,
 }
@@ -59,8 +62,18 @@ impl<'sto> MainDevice<'sto> {
             pdu_loop,
             num_subdevices: AtomicU16::new(0),
             dc_reference_configured_address: AtomicU16::new(0),
+            pdi_position: AtomicU32::new(0),
             timeouts,
             config,
+        }
+    }
+
+    /// Return current PDI start offset, then increment it by the given amount.
+    pub(crate) fn bump_pdi_start(&self, by: u32) -> PdiOffset {
+        let addr = self.pdi_position.fetch_add(by, Ordering::Relaxed);
+
+        PdiOffset {
+            start_address: addr,
         }
     }
 
@@ -154,13 +167,11 @@ impl<'sto> MainDevice<'sto> {
         Ok(())
     }
 
-    /// Detect SubDevices, set their configured station addresses, assign to groups, configure
-    /// SubDevices from EEPROM.
+    /// Detect SubDevices, set their configured station addresses and assign them assign to groups.
     ///
-    /// This method will request and wait for all SubDevices to be in `PRE-OP` before returning.
+    /// This method will request and wait for all SubDevices to be in `INIT` before returning.
     ///
-    /// To transition groups into different states, see [`SubDeviceGroup::into_safe_op`] or
-    /// [`SubDeviceGroup::into_op`].
+    /// To transition groups into different states, see [`SubDeviceGroup::into_pre_op`].
     ///
     /// The `group_filter` closure should return a [`&dyn
     /// SubDeviceGroupHandle`](crate::subdevice_group::SubDeviceGroupHandle) to add the SubDevice
@@ -309,21 +320,21 @@ impl<'sto> MainDevice<'sto> {
                     .map_err(|_| Error::Capacity(Item::Group))?;
             }
 
-            let mut offset = PdiOffset::default();
+            // let mut offset = PdiOffset::default();
 
-            for (id, group) in group_map.into_iter() {
-                let group = unsafe { *group.get() };
+            // for (id, group) in group_map.into_iter() {
+            //     let group = unsafe { *group.get() };
 
-                offset = group.as_ref().into_pre_op(offset, self).await?;
+            //     offset = group.as_ref().into_pre_op(offset, self).await?;
 
-                fmt::debug!("After group ID {} offset: {:?}", id, offset);
-            }
+            //     fmt::debug!("After group ID {} offset: {:?}", id, offset);
+            // }
 
-            fmt::debug!("Total PDI {} bytes", offset.start_address);
+            // fmt::debug!("Total PDI {} bytes", offset.start_address);
         }
 
-        // Check that all SubDevices reached PRE-OP
-        self.wait_for_state(SubDeviceState::PreOp).await?;
+        // Check that all SubDevices reached INIT
+        self.wait_for_state(SubDeviceState::Init).await?;
 
         Ok(groups)
     }
@@ -331,10 +342,9 @@ impl<'sto> MainDevice<'sto> {
     /// A convenience method to allow the quicker creation of a single group containing all
     /// discovered SubDevices.
     ///
-    /// This method will request and wait for all SubDevices to be in `PRE-OP` before returning.
+    /// This method will request and wait for all SubDevices to be in `INIT` before returning.
     ///
-    /// To transition groups into different states, see [`SubDeviceGroup::into_safe_op`] or
-    /// [`SubDeviceGroup::into_op`].
+    /// To transition groups into different states, see [`SubDeviceGroup::into_pre_op`].
     ///
     /// For multiple groups, see [`MainDevice::init`].
     ///
@@ -388,7 +398,10 @@ impl<'sto> MainDevice<'sto> {
     /// let mut group = maindevice
     ///     .init_single_group::<MAX_SUBDEVICES, MAX_PDI>(ethercat_now)
     ///     .await
-    ///     .expect("Init");
+    ///     .expect("Init")
+    ///     .into_pre_op(&maindevice)
+    ///     .await
+    ///     .expect("Preop");
     ///
     /// for subdevice in group.iter(&maindevice) {
     ///     if subdevice.name() == "EL3004" {
@@ -413,7 +426,7 @@ impl<'sto> MainDevice<'sto> {
         &self,
         now: impl Fn() -> u64 + Copy,
     ) -> Result<
-        SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, crate::DefaultLock, subdevice_group::PreOp>,
+        SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, crate::DefaultLock, subdevice_group::Init>,
         Error,
     > {
         self.init::<MAX_SUBDEVICES, _>(now, Default::default(), |group, _subdevice| Ok(group))

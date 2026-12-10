@@ -45,7 +45,10 @@ async fn replay_ek1914_no_complete_access() -> Result<(), Error> {
     let group = maindevice
         .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(|| 0)
         .await
-        .expect("Init");
+        .expect("Init")
+        .into_pre_op(&maindevice)
+        .await
+        .expect("Preop");
 
     assert_eq!(group.subdevice(&maindevice, 0)?.name(), "EK1914");
 

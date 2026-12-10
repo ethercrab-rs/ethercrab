@@ -128,7 +128,8 @@ impl<const MAX_PDI: usize, R: RawRwLock> SubDeviceRef<'_, SubDevicePdi<'_, MAX_P
     /// # static PDU_STORAGE: PduStorage<8, 32> = PduStorage::new();
     /// # let (tx, rx, pdu_loop) = PDU_STORAGE.try_split().expect("can only split once");
     /// # let maindevice = MainDevice::new(pdu_loop, Timeouts::default(), MainDeviceConfig::default());
-    /// let mut group = maindevice.init_single_group::<8, 8>(ethercrab::std::ethercat_now).await.expect("Init");
+    /// let group = maindevice.init_single_group::<8, 8>(ethercrab::std::ethercat_now).await.expect("Init");
+    /// let group = group.into_pre_op(&maindevice).await.expect("Preop");
     /// let group = group.into_op(&maindevice).await.expect("Op");
     /// let mut subdevice = group.subdevice(&maindevice, 0).expect("No device");
     ///
@@ -162,7 +163,8 @@ impl<const MAX_PDI: usize, R: RawRwLock> SubDeviceRef<'_, SubDevicePdi<'_, MAX_P
     /// # static PDU_STORAGE: PduStorage<8, 32> = PduStorage::new();
     /// # let (tx, rx, pdu_loop) = PDU_STORAGE.try_split().expect("can only split once");
     /// # let maindevice = MainDevice::new(pdu_loop, Timeouts::default(), MainDeviceConfig::default());
-    /// let mut group = maindevice.init_single_group::<8, 8>(ethercrab::std::ethercat_now).await.expect("Init");
+    /// let group = maindevice.init_single_group::<8, 8>(ethercrab::std::ethercat_now).await.expect("Init");
+    /// let group = group.into_pre_op(&maindevice).await.expect("Preop");
     /// let group = group.into_op(&maindevice).await.expect("Op");
     /// let mut subdevice = group.subdevice(&maindevice, 0).expect("No device");
     ///
