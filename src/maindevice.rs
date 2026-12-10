@@ -83,11 +83,23 @@ impl<'sto> MainDevice<'sto> {
     async fn reset_subdevices(&self) -> Result<(), Error> {
         fmt::debug!("Beginning reset");
 
-        // Reset SubDevices to init
-        Command::bwr(RegisterAddress::AlControl.into())
-            .ignore_wkc()
-            .send(self, AlControl::reset())
-            .await?;
+        // Clear error flag by toggling it from the MainDevice
+        {
+            Command::bwr(RegisterAddress::AlControl.into())
+                .ignore_wkc()
+                .send(self, AlControl::new(SubDeviceState::Init))
+                .await?;
+
+            Command::bwr(RegisterAddress::AlControl.into())
+                .ignore_wkc()
+                .send(self, AlControl::reset())
+                .await?;
+
+            Command::bwr(RegisterAddress::AlControl.into())
+                .ignore_wkc()
+                .send(self, AlControl::new(SubDeviceState::Init))
+                .await?;
+        }
 
         // Clear FMMUs - see ETG1000.4 Table 57
         // Some devices aren't able to blank the entire region so we loop through all offsets.
