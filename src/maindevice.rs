@@ -319,18 +319,6 @@ impl<'sto> MainDevice<'sto> {
                     .insert(usize::from(group.id()), UnsafeCell::new(group))
                     .map_err(|_| Error::Capacity(Item::Group))?;
             }
-
-            // let mut offset = PdiOffset::default();
-
-            // for (id, group) in group_map.into_iter() {
-            //     let group = unsafe { *group.get() };
-
-            //     offset = group.as_ref().into_pre_op(offset, self).await?;
-
-            //     fmt::debug!("After group ID {} offset: {:?}", id, offset);
-            // }
-
-            // fmt::debug!("Total PDI {} bytes", offset.start_address);
         }
 
         // Check that all SubDevices reached INIT
