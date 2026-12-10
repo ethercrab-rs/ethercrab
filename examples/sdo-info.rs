@@ -79,10 +79,10 @@ fn main() -> Result<(), Error> {
         let group = maindevice
             .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(ethercat_now)
             .await
-            .expect("Init")            .into_pre_op(&maindevice)
+            .expect("Init")
+            .into_pre_op(&maindevice)
             .await
             .expect("Preop");
-
 
         for subdevice in group.iter(&maindevice) {
             println!("{}:", subdevice.name());

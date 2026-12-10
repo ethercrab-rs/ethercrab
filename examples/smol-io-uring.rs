@@ -125,10 +125,10 @@ fn main() -> Result<(), ethercrab::error::Error> {
             _ => Err(Error::UnknownSubDevice),
         },
     ))
-    .expect("Init")            .into_pre_op(&maindevice)
-            .await
-            .expect("Preop");
-
+    .expect("Init")
+    .into_pre_op(&maindevice)
+    .await
+    .expect("Preop");
 
     let Groups {
         slow_outputs,
