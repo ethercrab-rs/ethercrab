@@ -211,7 +211,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         self.pdi_len = (pdi_position.start_address - inner.pdi_start.start_address) as usize;
 
         fmt::debug!(
-            "Group PDI length: start {:#010x}, {} total bytes ({} input bytes)",
+            "Group PDI: start {:#010x}, {} total bytes ({} input bytes)",
             inner.pdi_start.start_address,
             self.pdi_len,
             self.read_pdi_len
