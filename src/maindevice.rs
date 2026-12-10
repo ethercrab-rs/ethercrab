@@ -350,7 +350,7 @@ impl<'sto> MainDevice<'sto> {
     ///
     /// # Examples
     ///
-    /// ## Create a single SubDevice group with no `PREOP -> SAFEOP` configuration
+    /// ## Create a single SubDevice group with some `PREOP -> SAFEOP` configuration
     ///
     /// ```rust,no_run
     /// use ethercrab::{
