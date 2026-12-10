@@ -8,8 +8,10 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
 
 ### Fixed
 
-- [#390](https://github.com/ethercrab-rs/ethercrab/pull/390) PDI addresse calculations larger than
+- [#390](https://github.com/ethercrab-rs/ethercrab/pull/390) PDI address calculations larger than
   4GiB no longer panic on arithmetic overflow, and instead return `Error::PdiTooLong`.
+- [#410](https://github.com/ethercrab-rs/ethercrab/pull/410) The SubDevice AL Status error flag is
+  now cleared correctly on startup.
 
 ### Added
 
@@ -28,6 +30,10 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   feature by default. Add `features = [ "io-uring" ]` to `Cargo.toml` to reenable.
 - [#405](https://github.com/ethercrab-rs/ethercrab/pull/405) `tx_rx_dc` no longer sends `FRMW` DC
   sync PDUs if no DC-supporting SubDevice is found.
+- [#411](https://github.com/ethercrab-rs/ethercrab/pull/411) `MainDevice::init` and
+  `MainDevice::init_single_group` no longer bring the group up to PREOP and instead leave it in INIT
+  for greater flexibility. Add `.into_pre_op(&maindevice)` to move the group to PREOP after calling
+  `init`.
 
 ## [0.7.1] - 2026-03-23
 
