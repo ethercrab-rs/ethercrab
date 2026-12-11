@@ -46,8 +46,6 @@ where
             self.configured_address
         );
 
-        self.request_subdevice_state(SubDeviceState::PreOp).await?;
-
         self.set_eeprom_mode(SiiOwner::Master).await?;
 
         Ok(())

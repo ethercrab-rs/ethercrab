@@ -184,7 +184,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             let mut subdevice_config =
                 SubDeviceRef::new(maindevice, subdevice.configured_address(), subdevice);
 
-            // TODO: Move PRE-OP transition out of this so we can do it for the group just once
             subdevice_config.configure_mailboxes().await?;
         }
 
