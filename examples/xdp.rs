@@ -15,7 +15,8 @@
 use core_affinity::CoreId;
 use env_logger::Env;
 use ethercrab::{
-    DcSync, MainDevice, MainDeviceConfig, PduStorage, RegisterAddress, Timeouts, TxRxResponse,
+    DcSync, MainDevice, MainDeviceConfig, PduStorage, RegisterAddress, Timeouts, TxRxConfig,
+    TxRxResponse,
     error::Error,
     std::{ethercat_now, tx_rx_task_xdp},
     subdevice_group::{CycleInfo, DcConfiguration},
@@ -221,7 +222,7 @@ fn main() -> Result<(), Error> {
         // exit the loop.
         loop {
             group
-                .tx_rx_sync_system_time(&maindevice)
+                .tx_rx_sync_system_time(&maindevice, TxRxConfig::default())
                 .await
                 .expect("TX/RX");
 
@@ -327,7 +328,10 @@ fn main() -> Result<(), Error> {
                     next_cycle_wait, ..
                 },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TxRxConfig::default())
+                .await
+                .expect("TX/RX");
 
             if response.all_op() {
                 break;
@@ -354,7 +358,10 @@ fn main() -> Result<(), Error> {
                         ..
                     },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TxRxConfig::default())
+                .await
+                .expect("TX/RX");
 
             // Debug logging
             {

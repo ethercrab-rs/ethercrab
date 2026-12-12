@@ -13,7 +13,7 @@ fn main() {
 async fn main() -> Result<(), ethercrab::error::Error> {
     use env_logger::Env;
     use ethercrab::{
-        MainDevice, MainDeviceConfig, PduStorage, SubDeviceGroup, Timeouts,
+        MainDevice, MainDeviceConfig, PduStorage, SubDeviceGroup, Timeouts, TxRxConfig,
         error::Error,
         std::{TxRxTaskConfig, ethercat_now, tx_rx_task},
     };
@@ -150,7 +150,10 @@ async fn main() -> Result<(), ethercrab::error::Error> {
         el2889.outputs_raw_mut()[1] = 0x80;
 
         loop {
-            let Ok(_) = slow_outputs.tx_rx(&maindevice_slow).await else {
+            let Ok(_) = slow_outputs
+                .tx_rx(&maindevice_slow, TxRxConfig::default())
+                .await
+            else {
                 break;
             };
 
@@ -183,7 +186,7 @@ async fn main() -> Result<(), ethercrab::error::Error> {
         fast_cycle_time.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         loop {
-            let Ok(_) = fast_outputs.tx_rx(&maindevice).await else {
+            let Ok(_) = fast_outputs.tx_rx(&maindevice, TxRxConfig::default()).await else {
                 break;
             };
 

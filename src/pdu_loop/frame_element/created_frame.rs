@@ -58,6 +58,11 @@ impl<'sto> CreatedFrame<'sto> {
         self.inner.storage_slot_index()
     }
 
+    #[cfg_attr(not(test), allow(unused))]
+    pub(crate) fn test_only_inner(&self) -> &FrameBox<'sto> {
+        &self.inner
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pdu_count == 0
     }

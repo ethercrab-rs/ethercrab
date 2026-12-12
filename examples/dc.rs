@@ -5,7 +5,8 @@
 
 use env_logger::Env;
 use ethercrab::{
-    DcSync, MainDevice, MainDeviceConfig, PduStorage, RegisterAddress, Timeouts,
+    DcSync, MainDevice, MainDeviceConfig, PduStorage, RegisterAddress, StatusCheckMethod, Timeouts,
+    TxRxConfig,
     error::Error,
     std::ethercat_now,
     subdevice_group::{CycleInfo, DcConfiguration, TxRxResponse},
@@ -30,6 +31,10 @@ const MAX_FRAMES: usize = 32;
 const PDI_LEN: usize = 64;
 
 static PDU_STORAGE: PduStorage<MAX_FRAMES, MAX_PDU_DATA> = PduStorage::new();
+
+const TX_RX_CONFIG: TxRxConfig = TxRxConfig {
+    status_check_method: StatusCheckMethod::Individual,
+};
 
 #[allow(unused)]
 #[derive(Debug, ethercrab_wire::EtherCrabWireRead)]
@@ -270,7 +275,7 @@ fn main() -> Result<(), Error> {
         // exit the loop.
         loop {
             group
-                .tx_rx_sync_system_time(&maindevice)
+                .tx_rx_sync_system_time(&maindevice, TX_RX_CONFIG)
                 .await
                 .expect("TX/RX");
 
@@ -382,7 +387,10 @@ fn main() -> Result<(), Error> {
                     next_cycle_wait, ..
                 },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TX_RX_CONFIG)
+                .await
+                .expect("TX/RX");
 
             if response.all_op() {
                 break;
@@ -453,7 +461,10 @@ fn main() -> Result<(), Error> {
                         cycle_start_offset,
                     },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TX_RX_CONFIG)
+                .await
+                .expect("TX/RX");
 
             // Debug logging
             {
@@ -495,7 +506,8 @@ fn main() -> Result<(), Error> {
 
                     let sd_time_64 = sd
                         .register_read::<u64>(RegisterAddress::DcSystemTime)
-                        .await?;
+                        .await
+                        .unwrap_or_default();
                     let sd_time_32 = sd_time_64 as u32;
 
                     let next_sync0 = (next_dc_sync_start_time - sd_time_32) as f64 / 1_000_000.;

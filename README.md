@@ -27,8 +27,8 @@ cargo add --no-default-features --features defmt
 
 ## Examples
 
-This example increments the output bytes of all detected SubDevices every tick. It is tested on an
-EK1100 with output modules but may work on other basic SubDevices.
+This example increments the output bytes of all detected SubDevices every tick. It is tested on
+an EK1100 with output modules but may work on other basic SubDevices.
 
 Run with e.g.
 
@@ -47,7 +47,8 @@ $env:RUST_LOG="debug" ; cargo run --example ek1100 --release -- '\Device\NPF_{FF
 ```rust
 use env_logger::Env;
 use ethercrab::{
-    error::Error, std::{TxRxTaskConfig, ethercat_now, tx_rx_task}, MainDevice, MainDeviceConfig, PduStorage, Timeouts
+    error::Error, std::{TxRxTaskConfig, ethercat_now, tx_rx_task}, MainDevice, MainDeviceConfig,
+    PduStorage, Timeouts, TxRxConfig,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::time::MissedTickBehavior;
@@ -134,7 +135,7 @@ async fn main() -> Result<(), Error> {
     tick_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
-        group.tx_rx(&maindevice).await.expect("TX/RX");
+        group.tx_rx(&maindevice, TxRxConfig::default()).await.expect("TX/RX");
 
         // Increment every output byte for every SubDevice by one
         for mut subdevice in group.iter(&maindevice) {
