@@ -483,6 +483,16 @@ impl Clone for SubDeviceRef<'_, ()> {
     }
 }
 
+impl Clone for SubDeviceRef<'_, &SubDevice> {
+    fn clone(&self) -> Self {
+        Self {
+            maindevice: self.maindevice,
+            configured_address: self.configured_address,
+            state: self.state,
+        }
+    }
+}
+
 impl<S> DerefMut for SubDeviceRef<'_, S>
 where
     S: DerefMut<Target = SubDevice>,

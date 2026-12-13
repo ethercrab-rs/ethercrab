@@ -18,6 +18,9 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
 - [#381](https://github.com/ethercrab-rs/ethercrab/pull/381) (@antoine-prrn) Add
   `TxRxTaskConfig::accept_own_source_mac` (Linux only) to accept frames with an unchanged source MAC
   address.
+- [#413](https://github.com/ethercrab-rs/ethercrab/pull/413) Add method to SubDevice groups in INIT
+  state to transition individual SubDevices to BOOT, run a closure, then transition them back to
+  INIT.
 
 ### Changed
 
