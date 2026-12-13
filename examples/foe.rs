@@ -64,10 +64,6 @@ fn main() {
             .await
             .expect("Init");
 
-        Timer::after(Duration::from_secs(1)).await;
-
-        // let group = group.into_init(&maindevice).await.unwrap();
-
         log::info!("Discovered {} SubDevices", group.len());
 
         group
