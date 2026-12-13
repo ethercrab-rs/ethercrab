@@ -209,6 +209,34 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             subdevice,
         ))
     }
+
+    /// Transition an individual SubDevice at the given index into BOOT, run the closure and
+    /// transition it back to INIT.
+    pub async fn subdevice_in_boot<'maindevice, 'group, F>(
+        &'group self,
+        maindevice: &'maindevice MainDevice<'maindevice>,
+        index: usize,
+        mut f: F,
+    ) -> Result<(), Error>
+    where
+        F: AsyncFnMut(SubDeviceRef<'maindevice, &'group SubDevice>) -> Result<(), Error>,
+    {
+        let subdevice = self.subdevice(maindevice, index)?;
+
+        subdevice
+            .request_subdevice_state(SubDeviceState::Bootstrap)
+            .await?;
+
+        // NOTE: Clone is and must stay cheap
+        let result = f(subdevice.clone()).await;
+
+        // Put SubDevice back into init whether the closure failed or not
+        subdevice
+            .request_subdevice_state(SubDeviceState::Init)
+            .await?;
+
+        result
+    }
 }
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
