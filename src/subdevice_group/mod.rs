@@ -23,12 +23,17 @@ use crate::{
     },
     timer_factory::IntoTimeout,
 };
-use core::{marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
+use core::{
+    marker::PhantomData,
+    sync::atomic::{AtomicU64, AtomicUsize},
+    time::Duration,
+};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 use lock_api::{RawRwLock, RwLock};
 
 pub use self::group_id::GroupId;
 pub use self::handle::SubDeviceGroupHandle;
+pub use self::tx_rx_impl::CycleInfo;
 pub use self::tx_rx_response::TxRxResponse;
 pub(crate) use sync_unsafe_cell::MySyncUnsafeCell;
 
@@ -113,25 +118,6 @@ pub struct DcConfiguration {
 
     /// Shift time relative to SYNC0 pulse.
     pub sync0_shift: Duration,
-}
-
-/// Information useful to a process data cycle.
-#[derive(Debug, Copy, Clone)]
-pub struct CycleInfo {
-    /// Distributed Clock System time in nanoseconds.
-    pub dc_system_time: u64,
-
-    /// The time to wait before starting the next process data cycle.
-    ///
-    /// This duration is calculated based on the [`sync0_period`](DcConfiguration::sync0_period) and
-    /// [`sync0_shift`](DcConfiguration::sync0_shift) passed into [`SubDeviceGroup::configure_dc_sync`]
-    /// and is meant to be used to accurately synchronise the MainDevice process data cycle with the
-    /// DC system time.
-    pub next_cycle_wait: Duration,
-
-    /// The difference between the SYNC0 pulse and when the current cycle's data was received by the
-    /// DC reference SubDevice.
-    pub cycle_start_offset: Duration,
 }
 
 /// A group of one or more EtherCAT SubDevices.
