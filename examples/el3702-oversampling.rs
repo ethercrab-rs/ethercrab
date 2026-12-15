@@ -3,7 +3,7 @@
 use env_logger::Env;
 use ethercrab::{
     DcSync, EtherCrabWireRead, EtherCrabWireSized, MainDevice, MainDeviceConfig, PduStorage,
-    RegisterAddress, Timeouts,
+    RegisterAddress, Timeouts, TxRxConfig,
     error::Error,
     std::ethercat_now,
     subdevice_group::{CycleInfo, DcConfiguration, TxRxResponse},
@@ -156,7 +156,7 @@ fn main() -> Result<(), Error> {
         // exit the loop.
         loop {
             group
-                .tx_rx_sync_system_time(&maindevice)
+                .tx_rx_sync_system_time(&maindevice, TxRxConfig::default())
                 .await
                 .expect("TX/RX");
 
@@ -254,7 +254,10 @@ fn main() -> Result<(), Error> {
                     next_cycle_wait, ..
                 },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TxRxConfig::default())
+                .await
+                .expect("TX/RX");
 
             if response.all_op() {
                 break;
@@ -296,7 +299,10 @@ fn main() -> Result<(), Error> {
                     next_cycle_wait, ..
                 },
                 ..
-            } = group.tx_rx_dc(&maindevice).await.expect("TX/RX");
+            } = group
+                .tx_rx_dc(&maindevice, TxRxConfig::default())
+                .await
+                .expect("TX/RX");
 
             smol::Timer::at(now + next_cycle_wait).await;
 

@@ -128,7 +128,7 @@ impl<'sto> FrameBox<'sto> {
 
     /// Get frame payload area. This contains one or more PDUs and is located after the EtherCAT
     /// frame header.
-    pub fn pdu_buf(&self) -> &[u8] {
+    pub(crate) fn pdu_buf(&self) -> &[u8] {
         let ptr = unsafe { FrameElement::<0>::ethercat_payload_ptr(self.frame) };
 
         let pdu_payload_start =

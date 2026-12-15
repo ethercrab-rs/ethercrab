@@ -23,6 +23,9 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
 - [#413](https://github.com/ethercrab-rs/ethercrab/pull/413) Add method to SubDevice groups in INIT
   state to transition individual SubDevices to BOOT, run a closure, then transition them back to
   INIT.
+- [#408](https://github.com/ethercrab-rs/ethercrab/pull/408) `tx_rx_*` methods now take a second
+  `TxRxConfig` argument that can be used to configure SubDevice status read method. Pass
+  `TxRxConfig::default()` to retain 0.7.x behaviour.
 
 ### Changed
 
