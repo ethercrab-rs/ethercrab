@@ -60,7 +60,10 @@ async fn replay_dc_brd() -> Result<(), Error> {
         // EtherCAT time is always 0 for this test
         .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(|| 0)
         .await
-        .expect("Init");
+        .expect("Init")
+        .into_pre_op(&maindevice)
+        .await
+        .expect("PREOP");
 
     for mut subdevice in group.iter_mut(&maindevice) {
         subdevice.set_dc_sync(DcSync::Sync0);
