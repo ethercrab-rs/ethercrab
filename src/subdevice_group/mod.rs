@@ -23,11 +23,7 @@ use crate::{
     },
     timer_factory::IntoTimeout,
 };
-use core::{
-    marker::PhantomData,
-    sync::atomic::{AtomicU64, AtomicUsize},
-    time::Duration,
-};
+use core::{cell::UnsafeCell, marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 use lock_api::{RawRwLock, RwLock};
 
@@ -164,7 +160,7 @@ pub struct SubDeviceGroup<
     /// This is stored on each SubDevice group instead of `MainDevice` to deal with 32 bit counters
     /// and how they're incremented using a delta. If multiple SD groups are incrementing using the
     /// delta, the true 64 bit time will be all over the place.
-    dc_time: AtomicU64,
+    dc_time: MySyncUnsafeCell<u64>,
     _state: PhantomData<S>,
 }
 
@@ -674,7 +670,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S> Default
             pdi_len: Default::default(),
             inner: MySyncUnsafeCell::new(GroupInner::default()),
             dc_conf: NoDc,
-            dc_time: AtomicU64::new(0),
+            dc_time: MySyncUnsafeCell::new(0),
             _state: PhantomData,
         }
     }

@@ -98,7 +98,7 @@ async fn tx_rx_miri() {
                 pdi_start: PdiOffset::default(),
             }),
             dc_conf: NoDc,
-            dc_time: AtomicU64::new(0),
+            dc_time: MySyncUnsafeCell::new(0),
             _state: PhantomData,
         };
 
@@ -353,7 +353,7 @@ fn large_group_frame_split() {
             sync0_period: 100_000,
             sync0_shift: 0,
         },
-        dc_time: AtomicU64::new(0),
+        dc_time: MySyncUnsafeCell::new(0),
         _state: PhantomData::<Op>,
     };
 
