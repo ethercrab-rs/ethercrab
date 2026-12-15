@@ -12,6 +12,8 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   4GiB no longer panic on arithmetic overflow, and instead return `Error::PdiTooLong`.
 - [#410](https://github.com/ethercrab-rs/ethercrab/pull/410) The SubDevice AL Status error flag is
   now cleared correctly on startup.
+- [#414](https://github.com/ethercrab-rs/ethercrab/pull/414) Fixed timing spikes when using a 32 bit
+  Distributed Clock reference.
 
 ### Added
 
