@@ -18,7 +18,7 @@ use crate::{
 };
 use core::{
     mem::size_of,
-    sync::atomic::{AtomicU16, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering},
 };
 use ethercrab_wire::{EtherCrabWireSized, EtherCrabWireWrite};
 
@@ -40,6 +40,10 @@ pub struct MainDevice<'sto> {
     ///
     /// If no DC subdevices are found, this will be `0`.
     dc_reference_configured_address: AtomicU16,
+    has_64bit_dc: AtomicBool,
+
+    /// Distributed Clock system time.
+    pub(crate) dc_time: AtomicU64,
 
     /// The current PDI address offset to start a group's PDI from.
     pdi_position: AtomicU32,
@@ -60,6 +64,8 @@ impl<'sto> MainDevice<'sto> {
             pdu_loop,
             num_subdevices: AtomicU16::new(0),
             dc_reference_configured_address: AtomicU16::new(0),
+            dc_time: AtomicU64::new(0),
+            has_64bit_dc: AtomicBool::new(false),
             pdi_position: AtomicU32::new(0),
             timeouts,
             config,
@@ -301,6 +307,8 @@ impl<'sto> MainDevice<'sto> {
         if let Some(dc_master) = dc_master {
             self.dc_reference_configured_address
                 .store(dc_master.configured_address(), Ordering::Relaxed);
+            self.has_64bit_dc
+                .store(dc_master.has_64bit_dc, Ordering::Relaxed);
 
             dc::run_dc_static_sync(self, dc_master, self.config.dc_static_sync_iterations).await?;
         }
@@ -436,6 +444,11 @@ impl<'sto> MainDevice<'sto> {
         let addr = self.dc_reference_configured_address.load(Ordering::Relaxed);
 
         if addr > 0 { Some(addr) } else { None }
+    }
+
+    /// Returns true if DC reference device supports 64 bit DC time.
+    pub(crate) fn dc_is_64_bit(&self) -> bool {
+        self.has_64bit_dc.load(Ordering::Relaxed)
     }
 
     /// Wait for all SubDevices on the network to reach a given state.

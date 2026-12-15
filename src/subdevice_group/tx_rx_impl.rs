@@ -6,7 +6,7 @@ use crate::{
     fmt,
     subdevice_group::{CycleInfo, DC_PDU_SIZE, HasDc, HasPdi, StateCheck},
 };
-use core::time::Duration;
+use core::{sync::atomic::Ordering, time::Duration};
 use ethercrab_wire::EtherCrabWireRead;
 use lock_api::RawRwLock;
 
@@ -85,7 +85,28 @@ where
             extra = if dc_handle.is_some() {
                 let dc_pdu = pdus.next().ok_or(Error::Internal)?;
 
-                Some(dc_pdu.and_then(|rx| u64::unpack_from_slice(&rx).map_err(Error::from))?)
+                let time =
+                    dc_pdu.and_then(|rx| u64::unpack_from_slice(&rx).map_err(Error::from))?;
+
+                // If DC ref is already 64 bit, just store the value
+                let time = if maindevice.dc_is_64_bit() {
+                    self.dc_time.store(time, Ordering::Relaxed);
+
+                    time
+                }
+                // Normalise 32 bit DC time to 64 bit by incrementing a 64 bit counter. This makes
+                // the DC system time always look like a 64 bit value.
+                else {
+                    let prev_time = self.dc_time.load(Ordering::Relaxed);
+
+                    let delta = (time as u32).wrapping_sub(prev_time as u32);
+
+                    let _prev_time = self.dc_time.fetch_add(u64::from(delta), Ordering::Relaxed);
+
+                    prev_time + u64::from(delta)
+                };
+
+                Some(time)
             } else {
                 None
             };
