@@ -23,7 +23,7 @@ use crate::{
     },
     timer_factory::IntoTimeout,
 };
-use core::{marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
+use core::{cell::UnsafeCell, marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 use lock_api::{RawRwLock, RwLock};
 
@@ -116,7 +116,7 @@ pub struct DcConfiguration {
 }
 
 /// Information useful to a process data cycle.
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct CycleInfo {
     /// Distributed Clock System time in nanoseconds.
     pub dc_system_time: u64,
@@ -154,6 +154,13 @@ pub struct SubDeviceGroup<
     pdi_len: usize,
     inner: MySyncUnsafeCell<GroupInner<MAX_SUBDEVICES>>,
     dc_conf: DC,
+
+    /// Distributed Clock time.
+    ///
+    /// This is stored on each SubDevice group instead of `MainDevice` to deal with 32 bit counters
+    /// and how they're incremented using a delta. If multiple SD groups are incrementing using the
+    /// delta, the true 64 bit time will be all over the place.
+    dc_time: MySyncUnsafeCell<u64>,
     _state: PhantomData<S>,
 }
 
@@ -360,6 +367,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             pdi_len: self.pdi_len,
             inner: self.inner,
             dc_conf: self.dc_conf,
+            dc_time: self.dc_time,
             _state: PhantomData,
         })
     }
@@ -455,6 +463,7 @@ where
             pdi_len: self.pdi_len,
             inner: self.inner,
             dc_conf: NoDc,
+            dc_time: self.dc_time,
             _state: PhantomData::<PreOp>,
         };
 
@@ -532,6 +541,7 @@ where
                 sync0_period,
                 sync0_shift: sync0_shift.as_nanos() as u64,
             },
+            dc_time: self_.dc_time,
             _state: PhantomData,
         })
     }
@@ -631,6 +641,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             pdi_len: self.pdi_len,
             inner: self.inner,
             dc_conf: self.dc_conf,
+            dc_time: self.dc_time,
             _state: PhantomData,
         })
     }
@@ -659,6 +670,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S> Default
             pdi_len: Default::default(),
             inner: MySyncUnsafeCell::new(GroupInner::default()),
             dc_conf: NoDc,
+            dc_time: MySyncUnsafeCell::new(0),
             _state: PhantomData,
         }
     }
@@ -767,6 +779,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
             pdi_len: self.pdi_len,
             inner: self.inner,
             dc_conf: self.dc_conf,
+            dc_time: self.dc_time,
             _state: PhantomData,
         })
     }
