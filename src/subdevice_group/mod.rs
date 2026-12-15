@@ -158,6 +158,12 @@ pub struct SubDeviceGroup<
     pdi_len: usize,
     inner: MySyncUnsafeCell<GroupInner<MAX_SUBDEVICES>>,
     dc_conf: DC,
+
+    /// Distributed Clock time.
+    ///
+    /// This is stored on each SubDevice group instead of `MainDevice` to deal with 32 bit counters
+    /// and how they're incremented using a delta. If multiple SD groups are incrementing using the
+    /// delta, the true 64 bit time will be all over the place.
     dc_time: AtomicU64,
     _state: PhantomData<S>,
 }
