@@ -23,7 +23,7 @@ use crate::{
     },
     timer_factory::IntoTimeout,
 };
-use core::{cell::UnsafeCell, marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
+use core::{marker::PhantomData, sync::atomic::AtomicUsize, time::Duration};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 use lock_api::{RawRwLock, RwLock};
 
