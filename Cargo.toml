@@ -66,7 +66,7 @@ arbitrary = { version = "1.3.1", default-features = false, features = [
     "derive",
 ] }
 # Can't use 0.8.0 or any version with `alloca` in dep tree because it doesn't build on musl libc
-criterion = { version = "0.8.2", default-features = false, features = [
+criterion = { version = "0.7.0", default-features = false, features = [
     "cargo_bench_support",
 ] }
 env_logger = { version = "0.11.6", default-features = false }
