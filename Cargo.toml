@@ -29,7 +29,7 @@ atomic_enum = { version = "0.3.0", default-features = false, features = [
 bitflags = { version = "2.13.2", default-features = false }
 defmt = { version = "1.2.0", optional = true }
 embedded-io-async = { version = "0.7.0", default-features = false }
-futures-lite = { version = "2.0.0", default-features = false }
+futures-lite = { version = "2.7.0", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
 log = { version = "0.4.27", optional = true, default-features = false }
 sealed = { version = "0.7.0", default-features = false }
@@ -39,7 +39,7 @@ spin = { version = "0.12.3", default-features = false, features = [
     "lock_api",
     "rwlock",
 ] }
-crc = { version = "3.2.1", default-features = false }
+crc = { version = "3.4.0", default-features = false }
 lock_api = { version = "0.4.14", default-features = false }
 embassy-time = { version = "0.5.1", default-features = false }
 
@@ -47,17 +47,17 @@ embassy-time = { version = "0.5.1", default-features = false }
 pnet_datalink = { version = "0.35.0", default-features = false, features = [
     "std",
 ], optional = true }
-pcap = { version = "2.2.0", default-features = false }
+pcap = { version = "2.5.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2.180", default-features = false }
 nix = { version = "0.32.0", features = ["net"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-io-uring = { version = "0.7.4", default-features = false, optional = true }
-smallvec = { version = "1.13.1", default-features = false, features = [
+io-uring = { version = "0.7.17", default-features = false, optional = true }
+smallvec = { version = "1.16.6", default-features = false, features = [
     "const_generics",
-] }
+], optional = true }
 slab = { version = "0.4.12", default-features = false }
 xsk-rs = { version = "0.11.0", default-features = false, optional = true }
 
@@ -123,7 +123,7 @@ std = [
 ]
 xdp = ["dep:xsk-rs"]
 serde = ["dep:serde", "bitflags/serde"]
-io-uring = ["dep:io-uring"]
+io-uring = ["dep:io-uring", "dep:smallvec"]
 # [[example]]
 # name = "akd"
 # required-features = ["std"]

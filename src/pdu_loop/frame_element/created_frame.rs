@@ -54,10 +54,6 @@ impl<'sto> CreatedFrame<'sto> {
         })
     }
 
-    pub fn storage_slot_index(&self) -> u8 {
-        self.inner.storage_slot_index()
-    }
-
     #[cfg_attr(not(test), allow(unused))]
     pub(crate) fn test_only_inner(&self) -> &FrameBox<'sto> {
         &self.inner
