@@ -52,7 +52,7 @@ pub struct SupportedModes {
     dynamic: bool,
 }
 
-const TICK_INTERVAL: Duration = Duration::from_millis(5);
+const TICK_INTERVAL: Duration = Duration::from_millis(10);
 
 fn main() -> Result<(), Error> {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
@@ -528,6 +528,18 @@ fn main() -> Result<(), Error> {
                 for byte in o.iter_mut() {
                     *byte = byte.wrapping_add(1);
                 }
+            }
+
+            // if next_cycle_wait.as_millis() > 13 {
+            if next_cycle_wait.as_millis() < 9 || next_cycle_wait.as_millis() > 13 {
+                log::error!(
+                    "Cycle wait of {}ms",
+                    next_cycle_wait.as_micros() as f64 / 1000.0
+                );
+
+                dbg!(dc_system_time / 10000000);
+
+                unreachable!();
             }
 
             smol::Timer::at(now + next_cycle_wait).await;

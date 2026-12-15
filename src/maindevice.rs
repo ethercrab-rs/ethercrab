@@ -18,7 +18,7 @@ use crate::{
 };
 use core::{
     mem::size_of,
-    sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering},
 };
 use ethercrab_wire::{EtherCrabWireSized, EtherCrabWireWrite};
 
@@ -42,9 +42,6 @@ pub struct MainDevice<'sto> {
     dc_reference_configured_address: AtomicU16,
     has_64bit_dc: AtomicBool,
 
-    /// Distributed Clock system time.
-    pub(crate) dc_time: AtomicU64,
-
     /// The current PDI address offset to start a group's PDI from.
     pdi_position: AtomicU32,
     pub(crate) timeouts: Timeouts,
@@ -64,7 +61,6 @@ impl<'sto> MainDevice<'sto> {
             pdu_loop,
             num_subdevices: AtomicU16::new(0),
             dc_reference_configured_address: AtomicU16::new(0),
-            dc_time: AtomicU64::new(0),
             has_64bit_dc: AtomicBool::new(false),
             pdi_position: AtomicU32::new(0),
             timeouts,
