@@ -6,7 +6,7 @@ target_steps_linux: &target_steps_linux
   steps:
     - checkout
     - restore_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
     # cimg/rust at time of writing STILL uses Ubuntu 22.04 which doesn't have `libxdp-dev`, so I'm
     # manually building the Rust image on top of `cimg/base`. Command is from here:
@@ -53,7 +53,7 @@ target_steps_linux: &target_steps_linux
     - run: cargo deadlinks --ignore-fragments
 
     - save_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
           - /home/circleci/.cargo/registry
@@ -79,7 +79,7 @@ target_steps_linux_musl: &target_steps_linux_musl
           echo 'export PATH=/home/circleci/.cargo/bin:"$PATH"' >> "$BASH_ENV"
 
     - restore_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
     - run: rustup target add $TARGET || true
     # For XDP
     - run:
@@ -93,7 +93,7 @@ target_steps_linux_musl: &target_steps_linux_musl
     # - run: cargo build --target $TARGET --features xdp
     - run: cargo build --target $TARGET --features io-uring
     - save_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
           - /home/circleci/.cargo/registry
@@ -106,9 +106,8 @@ miri_steps: &miri_steps
   steps:
     - checkout
     - run: sudo apt update && sudo apt install -y libpcap-dev
-    # MIRI really hates cached `heapless` for some reason
-    # - restore_cache:
-    #     key: v15-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+    - restore_cache:
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
     # Arbitrary nightly version - just the latest at time of writing. This should match that in the
     # Justfile
@@ -121,11 +120,10 @@ miri_steps: &miri_steps
         ~/.local/bin
 
     - run: just miri-nextest
-
-    # - save_cache:
-    #     key: v15-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
-    #     paths:
-    #       - ./target
+    - save_cache:
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        paths:
+          - ./target
 
 target_steps_no_std: &target_steps_no_std
   docker:
@@ -134,14 +132,14 @@ target_steps_no_std: &target_steps_no_std
   steps:
     - checkout
     - restore_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
     - run: rustup target add $TARGET || true
     - run: cargo build --target $TARGET --no-default-features --release
     - run: cargo build --target $TARGET --no-default-features --release --features defmt
 
     - save_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
 
@@ -152,14 +150,14 @@ target_steps_linux_no_io_uring: &target_steps_linux_no_io_uring
   steps:
     - checkout
     - restore_cache:
-        key: v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
     - run: rustup target add armv7-unknown-linux-gnueabi
     - run: |
         cargo build --target armv7-unknown-linux-gnueabi --no-default-features --release --features std
 
     - save_cache:
-        key: v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
 
@@ -171,7 +169,7 @@ target_steps_embassy: &target_steps_embassy
     - checkout
     - restore_cache:
         key:
-          v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "examples/embassy-stm32/Cargo.toml"
+          v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "examples/embassy-stm32/Cargo.toml"
           }}
     - run: |
         cd examples/embassy-stm32
@@ -180,7 +178,7 @@ target_steps_embassy: &target_steps_embassy
 
     - save_cache:
         key:
-          v1-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "examples/embassy-stm32/Cargo.toml"
+          v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "examples/embassy-stm32/Cargo.toml"
           }}
         paths:
           - ./target
@@ -194,14 +192,14 @@ basic_steps: &basic_steps
   steps:
     - checkout
     - restore_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
     - run: rustup target add $TARGET
     - run: cargo test
     - run: cargo check --target $TARGET --release --examples
 
     - save_cache:
-        key: v8-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+        key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
         paths:
           - ./target
           - /home/circleci/.cargo/registry
@@ -234,7 +232,7 @@ jobs:
     steps:
       - checkout
       - restore_cache:
-          key: v4-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+          key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
 
       - run: rustup target add $TARGET
       # For Windows
@@ -244,7 +242,7 @@ jobs:
       - run: cargo check --target $TARGET --release --examples
 
       - save_cache:
-          key: v4-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
+          key: v0-ethercrab-{{ .Environment.CIRCLE_JOB }}-{{ checksum "Cargo.toml" }}
           paths:
             - ./target
             - /home/circleci/.cargo/registry
