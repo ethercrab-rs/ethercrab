@@ -64,6 +64,8 @@ pub struct SubDevice {
 
     pub(crate) dc_support: DcSupport,
 
+    pub(crate) has_64bit_dc: bool,
+
     /// Distributed Clock latch receive time.
     pub(crate) dc_receive_time: u64,
 
@@ -127,6 +129,7 @@ impl Clone for SubDevice {
             dc_support: self.dc_support,
             ports: self.ports,
             dc_receive_time: self.dc_receive_time,
+            has_64bit_dc: self.has_64bit_dc,
             index: self.index,
             parent_index: self.parent_index,
             propagation_delay: self.propagation_delay,
@@ -227,6 +230,7 @@ impl SubDevice {
             identity,
             name,
             dc_support: flags.dc_support(),
+            has_64bit_dc: flags.has_64bit_dc,
             ports,
             dc_sync: DcSync::Disabled,
             // 0 is a reserved value, so we initialise the cycle at 1. The cycle repeats 1 - 7.
