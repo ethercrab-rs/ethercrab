@@ -432,9 +432,15 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
 
     /// Transition all SubDevices in the group from PRE-OP to INIT.
     pub async fn into_init(
-        self,
+        mut self,
         maindevice: &MainDevice<'_>,
     ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
+        // Clear SM0 and SM1 config, see EtherCAT poster for source details
+        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
+        for mut sd in self.iter_mut(maindevice) {
+            sd.clear_sm0_sm1_config().await?;
+        }
+
         self.transition_to(maindevice, SubDeviceState::Init).await
     }
 
@@ -622,9 +628,15 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
 
     /// Transition all SubDevices in the group from PRE-OP to INIT.
     pub async fn into_init(
-        self,
+        mut self,
         maindevice: &MainDevice<'_>,
     ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
+        // Clear SM0 and SM1 config, see EtherCAT poster for source details
+        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
+        for mut sd in self.iter_mut(maindevice) {
+            sd.clear_sm0_sm1_config().await?;
+        }
+
         self.transition_to(maindevice, SubDeviceState::Init).await
     }
 }
