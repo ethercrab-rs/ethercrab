@@ -285,16 +285,25 @@ where
     /// Configure SM0 and SM1 for mailbox communication.
     pub(crate) async fn configure_bootstrap_mailbox_sms(&mut self) -> Result<(), Error> {
         let write_mailbox_offset = self
-            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapReceiveMailboxOffset)
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapReceiveMailboxOffset as u16,
+            )
             .await?;
         let write_mailbox_size = self
-            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapReceiveMailboxSize)
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapReceiveMailboxSize as u16,
+            )
             .await?;
         let read_mailbox_offset = self
-            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapSendMailboxOffset)
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapSendMailboxOffset as u16,
+            )
             .await?;
         let read_mailbox_size = self
-            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapSendMailboxSize)
+            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapSendMailboxSize as u16)
             .await?;
 
         self.clear_sm0_sm1_config().await?;
