@@ -229,6 +229,8 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             let mut subdevice_config =
                 SubDeviceRef::new(maindevice, subdevice.configured_address(), subdevice);
 
+            subdevice_config.clear_sm0_sm1_config().await?;
+
             subdevice_config.configure_mailboxes().await?;
         }
 
