@@ -1,7 +1,7 @@
 //! Demonstrate various File over EtherCAT (FoE) operations.
 
 use env_logger::Env;
-use ethercrab::{MainDevice, MainDeviceConfig, PduStorage, Timeouts, std::ethercat_now};
+use ethercrab::{MainDevice, MainDeviceConfig, PduStorage, SubIndex, Timeouts, std::ethercat_now};
 use smol::Timer;
 use std::{sync::Arc, time::Duration};
 
@@ -29,7 +29,13 @@ fn main() {
 
     let maindevice = Arc::new(MainDevice::new(
         pdu_loop,
-        Timeouts::default(),
+        Timeouts {
+            // wait_loop_delay: Duration::from_millis(10),
+            mailbox_echo: Duration::from_millis(100),
+            mailbox_response: Duration::from_millis(5000),
+            state_transition: Duration::from_millis(5000),
+            ..Timeouts::default()
+        },
         MainDeviceConfig {
             dc_static_sync_iterations: 0,
             ..MainDeviceConfig::default()
@@ -59,21 +65,156 @@ fn main() {
         )
         .detach();
 
-        let group = maindevice
+        let mut group = maindevice
             .init_single_group::<MAX_SUBDEVICES, PDI_LEN>(ethercat_now)
             .await
-            .expect("Init");
+            .expect("Init")
+            .into_pre_op(&maindevice)
+            .await
+            .expect("Preop");
+
+        // dbg!(
+        //     group
+        //         .subdevice(&maindevice, 0)
+        //         .unwrap()
+        //         .sdo_read::<heapless::String<32>>(0x1008, 0u8)
+        //         .await
+        // );
+
+        let mut group = group.into_init(&maindevice).await.expect("init 2");
+
+        // dbg!(
+        //     group
+        //         .subdevice(&maindevice, 1)
+        //         .unwrap()
+        //         .eeprom_read::<u16>(&maindevice, 0x0014)
+        //         .await
+        //         .unwrap()
+        // );
+        // dbg!(
+        //     group
+        //         .subdevice(&maindevice, 1)
+        //         .unwrap()
+        //         .eeprom_read::<u16>(&maindevice, 0x0015)
+        //         .await
+        //         .unwrap()
+        // );
+        // dbg!(
+        //     group
+        //         .subdevice(&maindevice, 1)
+        //         .unwrap()
+        //         .eeprom_read::<u16>(&maindevice, 0x0016)
+        //         .await
+        //         .unwrap()
+        // );
+        // dbg!(
+        //     group
+        //         .subdevice(&maindevice, 1)
+        //         .unwrap()
+        //         .eeprom_read::<u16>(&maindevice, 0x0017)
+        //         .await
+        //         .unwrap()
+        // );
 
         log::info!("Discovered {} SubDevices", group.len());
 
         group
-            .subdevice_in_boot(&maindevice, 0, async |subdevice| {
-                log::info!("Subdevice {} is in BOOT", subdevice.name());
+            .subdevice_in_boot(&maindevice, 0, async |sd| {
+                log::info!("Subdevice {} is in BOOT", sd.name());
+
+                if sd.name() == "CMMT-ST-MP-S0" {
+                    log::info!("Found {}", sd.name());
+
+                    // Manual "CMMT-ST-SW-EN" from <https://www.festo.com/us/en/a/8163946?tab=SUPPORT_PORTAL&documentTypeGroup=USER_DOCUMENTATION&supportPortalTab=3>
+                    // - 3.1.2.1 CiA 402
+                    // - 11.9.5 File Access over EtherCAT (FoE)
+                    //
+                    //   Implies file name is "firmware" for FW, can also load "param{1-4}""
+                    let firmware_version: heapless::String<32> =
+                        sd.sdo_read(0x2129, 8u8).await.unwrap_or_default();
+
+                    log::info!("--> Firmware version {:?}", firmware_version);
+
+                    let filename = "firmware";
+                    // let filename = "param1";
+                    let password = None;
+
+                    let _ = sd.foe().read(filename, password).await;
+
+                    //
+
+                    // let subs = [
+                    //     (0x0e_u8, "Storage option: Writing of firmware failed"),
+                    //     (0x10, "Storage option: Reading of firmware failed"),
+                    //     (0x12, "Storage option: Firmware invalid"),
+                    //     (0x14, "Storage option: Firmware incompatible"),
+                    //     (0x16, "Storage option: Firmware save location invalid"),
+                    //     (0x18, "Storage option: Firmware save location empty"),
+                    //     (0x1a, "Storage option: Firmware update not allowed"),
+                    //     (0x1c, "Storage option: Firmware package in use"),
+                    // ];
+
+                    // for (sub, msg) in subs {
+                    //     let out: u32 = sd.sdo_read(0x2129, sub).await.unwrap_or_default();
+
+                    //     println!("{:04x} {}: {}", sub, msg, out);
+                    // }
+                } else if sd.name() == "EL3064" {
+                    log::info!("Found EL3064");
+
+                    let filename = "whatever";
+                    let password = None;
+
+                    let _ = sd.foe().read(filename, password).await;
+                } else if sd.name() == "C5-E-1-21" {
+                    log::info!("Found C5-E-1-21");
+
+                    let filename = "";
+                    let password = None;
+
+                    let _ = sd
+                        .foe()
+                        .read(filename, password)
+                        .await
+                        .inspect_err(|e| log::error!("{}", e));
+                } else if sd.name() == "EL3004" {
+                    log::info!("Found EL3004");
+
+                    let filename = "whatever";
+                    let password = None;
+
+                    let _ = sd.foe().read(filename, password).await;
+                }
 
                 Ok(())
             })
             .await
             .expect("foe closure");
+
+        let group = group.into_pre_op(&maindevice).await.unwrap();
+
+        for subdevice in group.iter(&maindevice) {
+            if subdevice.name() == "EL3004" {
+                log::info!("Found EL3004. Configuring...");
+
+                subdevice.sdo_write(0x1c12, 0, 0u8).await.unwrap();
+
+                subdevice
+                    .sdo_write_array(0x1c13, &[0x1a00u16, 0x1a02, 0x1a04, 0x1a06])
+                    .await
+                    .unwrap();
+            }
+        }
+
+        let group = group.into_safe_op(&maindevice).await.unwrap();
+
+        let _group = group
+            .into_pre_op(&maindevice)
+            .await
+            .unwrap()
+            .into_init(&maindevice)
+            .await
+            .unwrap();
     });
 
     log::info!("Done.");
