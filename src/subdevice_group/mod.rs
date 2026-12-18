@@ -462,20 +462,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             .await
     }
 
-    /// Transition all SubDevices in the group from PRE-OP to INIT.
-    pub async fn into_init(
-        mut self,
-        maindevice: &MainDevice<'_>,
-    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
-        // Clear SM0 and SM1 config, see EtherCAT poster for source details
-        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
-        for mut sd in self.iter_mut(maindevice) {
-            sd.clear_sm0_sm1_config().await?;
-        }
-
-        self.transition_to(maindevice, SubDeviceState::Init).await
-    }
-
     /// Get an iterator over all SubDevices in this group.
     pub fn iter<'group, 'maindevice>(
         &'group self,
@@ -615,6 +601,20 @@ where
             _state: PhantomData,
         })
     }
+
+    /// Transition all SubDevices in the group from PRE-OP to INIT.
+    pub async fn into_init(
+        mut self,
+        maindevice: &MainDevice<'_>,
+    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
+        // Clear SM0 and SM1 config, see EtherCAT poster for source details
+        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
+        for mut sd in self.iter_mut(maindevice) {
+            sd.clear_sm0_sm1_config().await?;
+        }
+
+        self.transition_to(maindevice, SubDeviceState::Init).await
+    }
 }
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
@@ -656,20 +656,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         let self_ = self.into_safe_op(maindevice).await?;
 
         self_.request_into_op(maindevice).await
-    }
-
-    /// Transition all SubDevices in the group from PRE-OP to INIT.
-    pub async fn into_init(
-        mut self,
-        maindevice: &MainDevice<'_>,
-    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
-        // Clear SM0 and SM1 config, see EtherCAT poster for source details
-        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
-        for mut sd in self.iter_mut(maindevice) {
-            sd.clear_sm0_sm1_config().await?;
-        }
-
-        self.transition_to(maindevice, SubDeviceState::Init).await
     }
 }
 
