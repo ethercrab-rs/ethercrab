@@ -73,6 +73,7 @@ pub struct Control {
     // reserved1: bool
 }
 
+// ETG1000.4 Table 58 – Sync manager channel (I think?)
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[wire(bytes = 1)]
