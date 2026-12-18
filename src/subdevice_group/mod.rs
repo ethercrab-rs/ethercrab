@@ -442,18 +442,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             .iter()
             .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
     }
-
-    /// Get a mutable iterator over all SubDevices in this group
-    pub fn iter_mut<'group, 'maindevice>(
-        &'group mut self,
-        maindevice: &'maindevice MainDevice<'maindevice>,
-    ) -> impl Iterator<Item = SubDeviceRef<'maindevice, &'group mut SubDevice>> {
-        self.inner
-            .get_mut()
-            .subdevices
-            .iter_mut()
-            .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
-    }
 }
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
@@ -824,6 +812,18 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
             dc_time: self.dc_time,
             _state: PhantomData,
         })
+    }
+
+    /// Get a mutable iterator over all SubDevices in this group
+    pub fn iter_mut<'group, 'maindevice>(
+        &'group mut self,
+        maindevice: &'maindevice MainDevice<'maindevice>,
+    ) -> impl Iterator<Item = SubDeviceRef<'maindevice, &'group mut SubDevice>> {
+        self.inner
+            .get_mut()
+            .subdevices
+            .iter_mut()
+            .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
     }
 }
 
