@@ -398,6 +398,10 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         mut self,
         maindevice: &MainDevice<'_>,
     ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, PreOpPdi, DC>, Error> {
+        for mut sd in self.iter_mut(maindevice) {
+            sd.configure_mailboxes().await?;
+        }
+
         self.configure_fmmus(maindevice).await?;
 
         Ok(SubDeviceGroup {
