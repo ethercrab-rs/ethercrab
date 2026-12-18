@@ -257,6 +257,33 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         ))
     }
 
+    /// Mutably borrow an individual SubDevice.
+    ///
+    /// # Safety
+    ///
+    /// This method may borrow multiple distinct SubDevices concurrently, however the same SubDevice
+    /// may not be borrowed more than once simultaneously.
+    #[deny(clippy::panic)]
+    unsafe fn subdevice_mut<'maindevice, 'group>(
+        &'group self,
+        maindevice: &'maindevice MainDevice<'maindevice>,
+        index: usize,
+    ) -> Result<SubDeviceRef<'maindevice, &'group mut SubDevice>, Error> {
+        let subdevice = unsafe { &mut *self.inner.get() }
+            .subdevices
+            .get_mut(index)
+            .ok_or(Error::NotFound {
+                item: Item::SubDevice,
+                index: Some(index),
+            })?;
+
+        Ok(SubDeviceRef::new(
+            maindevice,
+            subdevice.configured_address(),
+            subdevice,
+        ))
+    }
+
     /// Transition an individual SubDevice at the given index into BOOT, run the closure and
     /// transition it back to INIT.
     pub async fn subdevice_in_boot<'maindevice, 'group, F>(
@@ -268,6 +295,11 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
     where
         F: AsyncFnMut(SubDeviceRef<'maindevice, &'group SubDevice>) -> Result<(), Error>,
     {
+        // SAFETY: The same SubDevice may not be borrowed more than once at a time
+        unsafe { self.subdevice_mut(maindevice, index)? }
+            .configure_bootstrap_mailbox_sms()
+            .await?;
+
         let subdevice = self.subdevice(maindevice, index)?;
 
         subdevice

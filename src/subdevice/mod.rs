@@ -14,7 +14,10 @@ use crate::{
     eeprom::{device_provider::DeviceEeprom, types::SiiOwner},
     error::{Error, IgnoreNoCategory, MailboxError},
     fmt,
-    mailbox::coe::{self, Coe, SdoExpeditedPayload, SubIndex},
+    mailbox::{
+        coe::{self, Coe, SdoExpeditedPayload, SubIndex},
+        foe::Foe,
+    },
     maindevice::MainDevice,
     pdu_loop::ReceivedPdu,
     register::{DcSupport, RegisterAddress, SupportFlags},
@@ -691,6 +694,14 @@ where
 
     pub(crate) fn dc_sync(&self) -> DcSync {
         self.state.dc_sync
+    }
+
+    /// Get an FoE instance for this SubDevice.
+    pub fn foe(&'maindevice self) -> Foe<'maindevice, S>
+    where
+        S: Deref<Target = SubDevice>,
+    {
+        Foe::new(self)
     }
 
     /// Read a value from an SDO (Service Data Object) from the given index (address) and sub-index.
