@@ -328,7 +328,7 @@ impl SubDevice {
     pub async fn eeprom_read<T>(
         &self,
         maindevice: &MainDevice<'_>,
-        start_word: impl Into<u16>,
+        start_word: u16,
     ) -> Result<T, Error>
     where
         T: EtherCrabWireReadSized,
@@ -337,7 +337,7 @@ impl SubDevice {
 
         let mut reader = subdevice_ref
             .eeprom()
-            .start_at(start_word.into(), T::PACKED_LEN as u16);
+            .start_at(start_word, T::PACKED_LEN as u16);
 
         let mut buf = T::buffer();
 
