@@ -282,7 +282,7 @@ where
         Ok(())
     }
 
-    /// Configure SM0 and SM1 for mailbox communication.
+    /// Configure SM0 and SM1 for mailbox comms using the bootstrap values from EEPROM.
     pub(crate) async fn configure_bootstrap_mailbox_sms(&mut self) -> Result<(), Error> {
         let write_mailbox_offset = self
             .eeprom_read::<u16>(
