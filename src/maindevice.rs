@@ -1,5 +1,5 @@
 use crate::{
-    BASE_SUBDEVICE_ADDRESS, MainDeviceConfig, SubDeviceGroup, SubDeviceRef, Timeouts,
+    BASE_SUBDEVICE_ADDRESS, MainDeviceConfig, SubDeviceGroup, Timeouts,
     al_control::AlControl,
     al_status_code::AlStatusCode,
     command::Command,
@@ -281,12 +281,7 @@ impl<'sto> MainDevice<'sto> {
         for subdevice_idx in 0..num_subdevices {
             let configured_address = BASE_SUBDEVICE_ADDRESS.wrapping_add(subdevice_idx);
 
-            let mut subdevice = SubDevice::new(self, subdevice_idx, configured_address).await?;
-
-            let mut subdevice_config =
-                SubDeviceRef::new(self, subdevice.configured_address(), &mut subdevice);
-
-            subdevice_config.configure_mailboxes().await?;
+            let subdevice = SubDevice::new(self, subdevice_idx, configured_address).await?;
 
             subdevices
                 .push_back(subdevice)
