@@ -1,7 +1,7 @@
 #![deny(missing_docs)]
 
 use crate::{
-    EtherCrabWireWriteSized, RegisterAddress, SubDevice, SubDeviceRef,
+    EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
     error::Error,
     fmt,
     mailbox::{MailboxHeader, MailboxType, Priority},
@@ -185,18 +185,14 @@ where
             .await?;
 
         for _ in 0..2 {
-            log::info!("Lewp");
-
             // Wait for mailbox to be filled with file data, we will get a DATA message back
             let response = self
                 .subdevice
                 .wait_for_mailbox_response(&read_mailbox)
                 .await
                 .inspect_err(|e| {
-                    log::error!("Wait for mbox response error: {}", e);
-                    // })?;
-                })
-                .unwrap();
+                    fmt::error!("Wait for mbox response error: {}", e);
+                })?;
 
             let (mbox_header, response) = response.split_at(MailboxHeader::PACKED_LEN);
 
@@ -208,8 +204,6 @@ where
 
             let foe_header = FoeHeader::unpack_from_slice(foe_header)?;
 
-            dbg!(mbox_header, foe_header);
-
             if foe_header.opcode == FoeOpcode::ErrorCode {
                 let (error_code, rest) = response.split_at(u32::PACKED_LEN);
                 let message = &rest[..usize::from(mbox_header.length - 6)];
@@ -218,9 +212,9 @@ where
 
                 let error = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
 
-                let message = String::from_utf8_lossy(message);
+                // let message = String::from_utf8_lossy(message);
 
-                log::error!("FoE failed with error code {}: {}", error, message);
+                fmt::error!("FoE failed with error code {}", error);
 
                 // FIXME: FoE variant on Error::
                 return Err(Error::Internal);
@@ -232,11 +226,6 @@ where
 
             let (payload, _response) =
                 response.split_at(usize::from(mbox_header.length) - FoeHeader::PACKED_LEN);
-
-            dbg!(payload);
-            dbg!(packet_number);
-
-            println!("{}", String::from_utf8_lossy(payload));
 
             // TODO: Check packet number has incremented by one in next iter
 
@@ -282,34 +271,30 @@ where
                 .send(self.subdevice.maindevice, &msg.pack().as_ref())
                 .await
                 .inspect_err(|e| {
-                    log::error!("Write ack error: {}", e);
+                    fmt::error!("Write ack error: {}", e);
                 })?;
 
-            {
-                let write_mailbox_status = self
-                    .subdevice
-                    .read(RegisterAddress::sync_manager_status(
-                        write_mailbox.sync_manager,
-                    ))
-                    .ignore_wkc()
-                    .receive::<crate::sync_manager_channel::Status>(self.subdevice.maindevice)
-                    .await?;
+            // {
+            //     let write_mailbox_status = self
+            //         .subdevice
+            //         .read(RegisterAddress::sync_manager_status(
+            //             write_mailbox.sync_manager,
+            //         ))
+            //         .ignore_wkc()
+            //         .receive::<crate::sync_manager_channel::Status>(self.subdevice.maindevice)
+            //         .await?;
+            // }
 
-                dbg!(write_mailbox_status);
-            }
-
-            {
-                let read_mailbox_status = self
-                    .subdevice
-                    .read(RegisterAddress::sync_manager_status(
-                        read_mailbox.sync_manager,
-                    ))
-                    .ignore_wkc()
-                    .receive::<crate::sync_manager_channel::Status>(self.subdevice.maindevice)
-                    .await?;
-
-                dbg!(read_mailbox_status);
-            }
+            // {
+            //     let read_mailbox_status = self
+            //         .subdevice
+            //         .read(RegisterAddress::sync_manager_status(
+            //             read_mailbox.sync_manager,
+            //         ))
+            //         .ignore_wkc()
+            //         .receive::<crate::sync_manager_channel::Status>(self.subdevice.maindevice)
+            //         .await?;
+            // }
 
             // for _ in 0..5 {
             //     {
