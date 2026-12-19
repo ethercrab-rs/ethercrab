@@ -70,7 +70,6 @@ where
             .with_len(write_mailbox.len)
             .send(self.subdevice.maindevice, &request.pack().as_ref())
             .await?;
-
         let response = self
             .subdevice
             .wait_for_mailbox_response(&read_mailbox)
@@ -522,7 +521,9 @@ where
         sub_index: u8,
     }
 
-    let headers = HeadersRaw::unpack_from_slice(&response)?;
+    let headers = HeadersRaw::unpack_from_slice(&response).inspect_err(|e| {
+        fmt::error!("Failed to decode CoE response headers: {}", e,);
+    })?;
 
     if headers.coe_header.service == CoeService::Emergency {
         #[derive(Debug, Copy, Clone, ethercrab_wire::EtherCrabWireRead)]

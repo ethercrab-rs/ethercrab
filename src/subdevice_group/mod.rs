@@ -229,6 +229,8 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             let mut subdevice_config =
                 SubDeviceRef::new(maindevice, subdevice.configured_address(), subdevice);
 
+            subdevice_config.clear_sm0_sm1_config().await?;
+
             subdevice_config.configure_mailboxes().await?;
         }
 
@@ -255,6 +257,33 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         ))
     }
 
+    /// Mutably borrow an individual SubDevice.
+    ///
+    /// # Safety
+    ///
+    /// This method may borrow multiple distinct SubDevices concurrently, however the same SubDevice
+    /// may not be borrowed more than once simultaneously.
+    #[deny(clippy::panic)]
+    unsafe fn subdevice_mut<'maindevice, 'group>(
+        &'group self,
+        maindevice: &'maindevice MainDevice<'maindevice>,
+        index: usize,
+    ) -> Result<SubDeviceRef<'maindevice, &'group mut SubDevice>, Error> {
+        let subdevice = unsafe { &mut *self.inner.get() }
+            .subdevices
+            .get_mut(index)
+            .ok_or(Error::NotFound {
+                item: Item::SubDevice,
+                index: Some(index),
+            })?;
+
+        Ok(SubDeviceRef::new(
+            maindevice,
+            subdevice.configured_address(),
+            subdevice,
+        ))
+    }
+
     /// Transition an individual SubDevice at the given index into BOOT, run the closure and
     /// transition it back to INIT.
     pub async fn subdevice_in_boot<'maindevice, 'group, F>(
@@ -266,6 +295,11 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
     where
         F: AsyncFnMut(SubDeviceRef<'maindevice, &'group SubDevice>) -> Result<(), Error>,
     {
+        // SAFETY: The same SubDevice may not be borrowed more than once at a time
+        unsafe { self.subdevice_mut(maindevice, index)? }
+            .configure_bootstrap_mailbox_sms()
+            .await?;
+
         let subdevice = self.subdevice(maindevice, index)?;
 
         subdevice
@@ -396,6 +430,9 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         mut self,
         maindevice: &MainDevice<'_>,
     ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, PreOpPdi, DC>, Error> {
+        // Mailboxes will have been configured at this point, during the INIT -> PREOP transition in
+        // the `SubDeviceGroup::<_, _, _, Init, _>::into_pre_op` call.
+
         self.configure_fmmus(maindevice).await?;
 
         Ok(SubDeviceGroup {
@@ -424,14 +461,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
             .await
     }
 
-    /// Transition all SubDevices in the group from PRE-OP to INIT.
-    pub async fn into_init(
-        self,
-        maindevice: &MainDevice<'_>,
-    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
-        self.transition_to(maindevice, SubDeviceState::Init).await
-    }
-
     /// Get an iterator over all SubDevices in this group.
     pub fn iter<'group, 'maindevice>(
         &'group self,
@@ -440,18 +469,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         self.inner()
             .subdevices
             .iter()
-            .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
-    }
-
-    /// Get a mutable iterator over all SubDevices in this group
-    pub fn iter_mut<'group, 'maindevice>(
-        &'group mut self,
-        maindevice: &'maindevice MainDevice<'maindevice>,
-    ) -> impl Iterator<Item = SubDeviceRef<'maindevice, &'group mut SubDevice>> {
-        self.inner
-            .get_mut()
-            .subdevices
-            .iter_mut()
             .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
     }
 }
@@ -583,6 +600,20 @@ where
             _state: PhantomData,
         })
     }
+
+    /// Transition all SubDevices in the group from PRE-OP to INIT.
+    pub async fn into_init(
+        mut self,
+        maindevice: &MainDevice<'_>,
+    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
+        // Clear SM0 and SM1 config, see EtherCAT poster for source details
+        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
+        for mut sd in self.iter_mut(maindevice) {
+            sd.clear_sm0_sm1_config().await?;
+        }
+
+        self.transition_to(maindevice, SubDeviceState::Init).await
+    }
 }
 
 impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
@@ -624,14 +655,6 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, DC>
         let self_ = self.into_safe_op(maindevice).await?;
 
         self_.request_into_op(maindevice).await
-    }
-
-    /// Transition all SubDevices in the group from PRE-OP to INIT.
-    pub async fn into_init(
-        self,
-        maindevice: &MainDevice<'_>,
-    ) -> Result<SubDeviceGroup<MAX_SUBDEVICES, MAX_PDI, R, Init, DC>, Error> {
-        self.transition_to(maindevice, SubDeviceState::Init).await
     }
 }
 
@@ -824,6 +847,18 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
             dc_time: self.dc_time,
             _state: PhantomData,
         })
+    }
+
+    /// Get a mutable iterator over all SubDevices in this group
+    pub fn iter_mut<'group, 'maindevice>(
+        &'group mut self,
+        maindevice: &'maindevice MainDevice<'maindevice>,
+    ) -> impl Iterator<Item = SubDeviceRef<'maindevice, &'group mut SubDevice>> {
+        self.inner
+            .get_mut()
+            .subdevices
+            .iter_mut()
+            .map(|sd| SubDeviceRef::new(maindevice, sd.configured_address, sd))
     }
 }
 

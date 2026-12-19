@@ -42,8 +42,8 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   `MainDevice::init_single_group` no longer bring the group up to PREOP and instead leave it in INIT
   for greater flexibility. Add `.into_pre_op(&maindevice)` to move the group to PREOP after calling
   `init`.
-- [#412](https://github.com/ethercrab-rs/ethercrab/pull/412) SubDevice mailbox configuration has
-  been moved from the `into_pre_op` call into `MainDevice::init{_single_group}`.
+- [#416](https://github.com/ethercrab-rs/ethercrab/pull/416) The config of Sync Manager 0 and Sync
+  Manager 1 are now zeroed when transitioning to INIT, to allow for bootstrap mailbox configuration.
 
 ## [0.7.1] - 2026-03-23
 

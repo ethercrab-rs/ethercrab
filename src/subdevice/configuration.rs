@@ -2,8 +2,8 @@ use super::{SubDevice, SubDeviceRef};
 use crate::{
     SubIndex,
     eeprom::types::{
-        CoeDetails, DefaultMailbox, FmmuUsage, MailboxProtocols, SiiGeneral, SiiOwner, SyncManager,
-        SyncManagerEnable, SyncManagerType,
+        CoeDetails, DefaultMailbox, FmmuUsage, MailboxProtocols, SiiCoding, SiiGeneral, SiiOwner,
+        SyncManager, SyncManagerEnable, SyncManagerType,
     },
     error::{Error, IgnoreNoCategory, Item},
     fmmu::Fmmu,
@@ -13,7 +13,9 @@ use crate::{
     register::RegisterAddress,
     subdevice::types::{Mailbox, MailboxConfig},
     subdevice_state::SubDeviceState,
-    sync_manager_channel::{Enable, SM_BASE_ADDRESS, Status, SyncManagerChannel},
+    sync_manager_channel::{
+        Direction, Enable, OperationMode, SM_BASE_ADDRESS, Status, SyncManagerChannel,
+    },
 };
 use core::ops::DerefMut;
 
@@ -257,6 +259,108 @@ where
                 .coe_details
                 .contains(CoeDetails::ENABLE_COMPLETE_ACCESS),
         };
+
+        Ok(())
+    }
+
+    /// Reset SM0 and SM1 to 0 ready to be reconfigured later.
+    pub(crate) async fn clear_sm0_sm1_config(&mut self) -> Result<(), Error> {
+        // Clear SM0 and SM1 config otherwise BOOT transition will time out, see EtherCAT poster for
+        // source details
+        // <https://www.ethercat.org/download/documents/EtherCAT_Device_Protocol_Poster.pdf>
+        self.write(RegisterAddress::Sm0)
+            .ignore_wkc()
+            .send(
+                self.maindevice,
+                // Should be 16 bytes to cover both SM0 and SM1 configs
+                [0u8; (RegisterAddress::Sm2 as usize - RegisterAddress::Sm0 as usize)],
+            )
+            .await?;
+
+        self.state.config.mailbox = MailboxConfig::default();
+
+        Ok(())
+    }
+
+    /// Configure SM0 and SM1 for mailbox comms using the bootstrap values from EEPROM.
+    pub(crate) async fn configure_bootstrap_mailbox_sms(&mut self) -> Result<(), Error> {
+        let write_mailbox_offset = self
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapReceiveMailboxOffset as u16,
+            )
+            .await?;
+        let write_mailbox_size = self
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapReceiveMailboxSize as u16,
+            )
+            .await?;
+        let read_mailbox_offset = self
+            .eeprom_read::<u16>(
+                self.maindevice,
+                SiiCoding::BootstrapSendMailboxOffset as u16,
+            )
+            .await?;
+        let read_mailbox_size = self
+            .eeprom_read::<u16>(self.maindevice, SiiCoding::BootstrapSendMailboxSize as u16)
+            .await?;
+
+        self.clear_sm0_sm1_config().await?;
+
+        // ---
+
+        // MainDevice to SubDevice
+        let write_sm = SyncManager {
+            start_addr: write_mailbox_offset,
+            length: write_mailbox_size,
+            control: crate::sync_manager_channel::Control {
+                operation_mode: OperationMode::Mailbox,
+                direction: Direction::MasterWrite,
+                ecat_event_enable: false,
+                dls_user_event_enable: true,
+                watchdog_enable: false,
+            },
+            enable: SyncManagerEnable::ENABLE,
+            usage_type: SyncManagerType::MailboxWrite,
+        };
+
+        self.write_sm_config(0, &write_sm, write_mailbox_size)
+            .await?;
+
+        let write_mailbox = Some(Mailbox {
+            address: write_sm.start_addr,
+            len: write_mailbox_size,
+            sync_manager: 0,
+        });
+
+        // ---
+
+        // SubDevice to MainDevice
+        let read_sm = SyncManager {
+            start_addr: read_mailbox_offset,
+            length: read_mailbox_size,
+            control: crate::sync_manager_channel::Control {
+                operation_mode: OperationMode::Mailbox,
+                direction: Direction::MasterRead,
+                ecat_event_enable: false,
+                dls_user_event_enable: true,
+                watchdog_enable: false,
+            },
+            enable: SyncManagerEnable::ENABLE,
+            usage_type: SyncManagerType::MailboxRead,
+        };
+
+        self.write_sm_config(1, &read_sm, read_mailbox_size).await?;
+
+        let read_mailbox = Some(Mailbox {
+            address: read_sm.start_addr,
+            len: read_mailbox_size,
+            sync_manager: 1,
+        });
+
+        self.state.config.mailbox.read = read_mailbox;
+        self.state.config.mailbox.write = write_mailbox;
 
         Ok(())
     }
