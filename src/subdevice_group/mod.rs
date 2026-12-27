@@ -765,6 +765,7 @@ impl<const MAX_SUBDEVICES: usize, const MAX_PDI: usize, R: RawRwLock, S, DC>
 
         let mut state_check = StatusChecks::<MAX_SUBDEVICES>::new(
             self.inner().subdevices.iter(),
+            self.len(),
             StatusCheckMethod::Individual,
         );
 
@@ -926,14 +927,20 @@ struct StatusChecks<'a, const MAX_SUBDEVICES: usize> {
     subdevices: core::slice::Iter<'a, crate::SubDevice>,
     done_pushing: bool,
     method: StatusCheckMethod,
+    len: usize,
 }
 
 impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
-    fn new(subdevices: core::slice::Iter<'a, crate::SubDevice>, method: StatusCheckMethod) -> Self {
+    fn new(
+        subdevices: core::slice::Iter<'a, crate::SubDevice>,
+        len: usize,
+        method: StatusCheckMethod,
+    ) -> Self {
         Self {
             subdevices,
             method,
             done_pushing: false,
+            len,
         }
     }
 
@@ -983,8 +990,6 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
 
     /// Take an iterator of PDUs assumed to contain status responses and push them into the state
     /// list.
-    ///
-    /// `states`` MUST be set to the length of the group, otherwise no statuses will be filled.
     fn collect_responses(
         &mut self,
         pdus: &mut ReceivedPduIter<'_>,
@@ -997,7 +1002,11 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
 
                     let state = AlControl::unpack_from_slice(&state_check_pdu)?;
 
-                    let _ = states.push(state.state);
+                    states.push(state.state).map_err(|_| {
+                        fmt::error!("Failed to push group state");
+
+                        Error::Internal
+                    })?;
                 }
             }
             StatusCheckMethod::Broadcast => {
@@ -1005,7 +1014,12 @@ impl<'a, const MAX_SUBDEVICES: usize> StatusChecks<'a, MAX_SUBDEVICES> {
 
                 let ctrl = AlControl::unpack_from_slice(&state_check_pdu)?;
 
-                // states MUST be set to the length of the group, otherwise this will fill 0 slots
+                states.resize_default(self.len).map_err(|e| {
+                    fmt::error!("Failed to resize group state: {}", e);
+
+                    Error::Internal
+                })?;
+
                 states.fill(ctrl.state);
             }
             StatusCheckMethod::Disabled => {

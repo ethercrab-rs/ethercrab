@@ -147,7 +147,8 @@ fn multi_state_checks_single_frame() {
 
     let subdevices = single_sd.iter();
 
-    let mut checker = StatusChecks::<1>::new(subdevices, StatusCheckMethod::Individual);
+    let mut checker =
+        StatusChecks::<1>::new(subdevices, single_sd.len(), StatusCheckMethod::Individual);
 
     checker
         .push_state_check_block(&mut frame)
@@ -194,7 +195,7 @@ fn multi_state_checks_space_left_over() {
 
     let subdevices = sds.iter();
 
-    let mut checker = StatusChecks::<1>::new(subdevices, StatusCheckMethod::Individual);
+    let mut checker = StatusChecks::<1>::new(subdevices, sds.len(), StatusCheckMethod::Individual);
 
     checker
         .push_state_check_block(&mut frame)
@@ -446,8 +447,11 @@ fn brd_push_once() {
     let subdevices =
         heapless::Vec::<_, MAX_SUBDEVICES>::from_slice(&[sd(0x1000), sd(0x1001)]).unwrap();
 
-    let mut brd_check =
-        StatusChecks::<MAX_SUBDEVICES>::new(subdevices.iter(), StatusCheckMethod::Broadcast);
+    let mut brd_check = StatusChecks::<MAX_SUBDEVICES>::new(
+        subdevices.iter(),
+        subdevices.len(),
+        StatusCheckMethod::Broadcast,
+    );
 
     brd_check
         .push_state_check_block(&mut frame)
