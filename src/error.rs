@@ -253,15 +253,6 @@ impl core::fmt::Display for DistributedClockError {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum MailboxError {
-    /// The mailbox operation was aborted.
-    Aborted {
-        /// Abort code.
-        code: CoeAbortCode,
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
     /// Tried to send a message longer than the device mailbox length.
     ExceedsMailboxLength {
         /// The size of the attempted payload.
@@ -269,70 +260,34 @@ pub enum MailboxError {
         /// The maximum size the mailbox can accept.
         mailbox_size: usize,
     },
-    /// Mailbox data is too long to fit in the given type.
-    TooLong {
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
     /// A SubDevice has no write (SubDevice IN) mailbox, but requires one
     /// for a given action.
     NoReadMailbox,
     /// A SubDevice has no read (SubDevice OUT) mailbox, but requires one
     /// for a given action.
     NoWriteMailbox,
-    /// The response to a mailbox action is invalid.
-    SdoResponseInvalid {
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
     /// The returned counter value does not match that which was sent.
     ///
     /// Slowing down mailbox reads may help mitigate this error.
     InvalidCount,
-    /// SubDevice sent an emergency message.
-    Emergency {
-        /// Error code.
-        error_code: u16,
-        /// Error register.
-        error_register: u8,
+    /// Incorrect protocol, e.g. a CoE packet was expected but FoE was received instead.
+    IncorrectProtocol {
+        /// The mailbox type received.
+        got: MailboxType,
+
+        /// The mailbox type expected.
+        expected: MailboxType,
     },
 }
 
 impl core::fmt::Display for MailboxError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            MailboxError::Aborted {
-                code,
-                address,
-                sub_index,
-            } => write!(f, "{:#06x}:{} aborted: {}", address, sub_index, code),
-            MailboxError::TooLong { address, sub_index } => write!(
-                f,
-                "{:#06x}:{} returned data is too long",
-                address, sub_index
-            ),
             MailboxError::NoReadMailbox => f.write_str("device has no read (subdevice in) mailbox"),
             MailboxError::NoWriteMailbox => {
                 f.write_str("device has no write (subdevice out) mailbox")
             }
-            MailboxError::SdoResponseInvalid { address, sub_index } => write!(
-                f,
-                "{:#06x}:{} invalid response from device",
-                address, sub_index
-            ),
             MailboxError::InvalidCount => f.write_str("incorrect mailbox count value"),
-            MailboxError::Emergency {
-                error_code,
-                error_register,
-            } => write!(
-                f,
-                "emergency: code {:#06x}, register {:#04x}",
-                error_code, error_register
-            ),
             MailboxError::ExceedsMailboxLength {
                 desired_size,
                 mailbox_size,
@@ -341,6 +296,9 @@ impl core::fmt::Display for MailboxError {
                 "mailbox message of length {} is longer than mailbox size {}",
                 desired_size, mailbox_size
             ),
+            MailboxError::IncorrectProtocol { got, expected } => {
+                write!(f, "incorrect protocol {:?}, expected {:?}", got, expected)
+            }
         }
     }
 }
