@@ -1,4 +1,6 @@
 //! EtherCrab error types.
+//!
+//! The highest level error type is [`Error`]. Most errors are encapsulated within it.
 
 use crate::mailbox::MailboxType;
 pub use crate::mailbox::coe::{CoeAbortCode, CoeError};
@@ -239,7 +241,7 @@ impl core::fmt::Display for PduError {
     }
 }
 
-/// CoE mailbox error.
+/// Distributed Clock (DC) error.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -256,7 +258,9 @@ impl core::fmt::Display for DistributedClockError {
     }
 }
 
-/// CoE mailbox error.
+/// General mailbox error.
+///
+/// Other protocol specific errors can be found in [`CoeError`], [`FoeError`], etc.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]

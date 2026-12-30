@@ -1,4 +1,4 @@
-mod abort_code;
+mod error;
 mod headers;
 pub mod services;
 
@@ -27,75 +27,8 @@ use ethercrab_wire::{
 
 pub(crate) use headers::{CoeCommand, CoeHeader, CoeService, SdoExpeditedPayload, SdoInfoOpCode};
 
-pub use abort_code::CoeAbortCode;
+pub use error::{CoeAbortCode, CoeError};
 pub use headers::SubIndex;
-
-/// CanOpen over EtherCAT error.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub enum CoeError {
-    /// The mailbox operation was aborted.
-    Aborted {
-        /// Abort code.
-        code: CoeAbortCode,
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
-    /// Data is too long to fit in the given type.
-    TooLong {
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
-    /// The response to a mailbox action is invalid.
-    SdoResponseInvalid {
-        /// The address used in the operation.
-        address: u16,
-        /// The subindex used in the operation.
-        sub_index: u8,
-    },
-    /// SubDevice sent an emergency message.
-    Emergency {
-        /// Error code.
-        error_code: u16,
-        /// Error register.
-        error_register: u8,
-    },
-}
-
-impl core::fmt::Display for CoeError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Aborted {
-                code,
-                address,
-                sub_index,
-            } => write!(f, "{:#06x}:{} aborted: {}", address, sub_index, code),
-            Self::TooLong { address, sub_index } => write!(
-                f,
-                "{:#06x}:{} returned data is too long",
-                address, sub_index
-            ),
-            Self::SdoResponseInvalid { address, sub_index } => write!(
-                f,
-                "{:#06x}:{} invalid response from device",
-                address, sub_index
-            ),
-            Self::Emergency {
-                error_code,
-                error_register,
-            } => write!(
-                f,
-                "emergency: code {:#06x}, register {:#04x}",
-                error_code, error_register
-            ),
-        }
-    }
-}
 
 pub struct Coe<'maindevice, S> {
     subdevice: &'maindevice SubDeviceRef<'maindevice, S>,
