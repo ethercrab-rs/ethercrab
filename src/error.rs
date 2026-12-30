@@ -1,7 +1,7 @@
 //! EtherCrab error types.
 
 pub use crate::mailbox::coe::CoeAbortCode;
-use crate::{AlStatusCode, SubDeviceState, command::Command, fmt};
+use crate::{AlStatusCode, SubDeviceState, command::Command, fmt, mailbox::foe::FoeErrorCode};
 use core::num::TryFromIntError;
 
 /// An EtherCrab error.
@@ -98,6 +98,9 @@ pub enum Error {
 
     /// A distributed clock error occurred.
     DistributedClock(DistributedClockError),
+
+    /// A File over EtherCAT error occurred.
+    FoE(FoeErrorCode),
 }
 
 impl core::error::Error for Error {}
@@ -156,6 +159,7 @@ impl core::fmt::Display for Error {
             Error::Wire(e) => write!(f, "wire encode/decode error: {}", e),
             Error::SubDevice(e) => write!(f, "subdevice error: {}", e),
             Error::DistributedClock(e) => write!(f, "distributed clock: {}", e),
+            Error::FoE(e) => write!(f, "FoE: {}", e),
         }
     }
 }
