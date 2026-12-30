@@ -1,13 +1,17 @@
 #![deny(missing_docs)]
 
+mod error;
+
 use crate::{
     EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
-    error::Error,
+    error::{Error, Item, MailboxError},
     fmt,
     mailbox::{MailboxHeader, MailboxType, Priority},
 };
 use core::{num::NonZeroU32, ops::Deref};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
+
+pub use error::{FoeError, FoeErrorCode};
 
 /// FoE header as described in ETG1000.6 Table 88 - Table 94.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
@@ -31,75 +35,6 @@ pub enum FoeOpcode {
     // FIXME: Can't use name `Error` due to "ambiguous associated item" error
     ErrorCode = 0x05,
     Busy = 0x06,
-}
-
-/// FoE error code as described in ETG1000.6 Table 93 - Error codes of FoE.
-// According to
-// <https://infosys.beckhoff.com/english.php?content=../content/1033/tcplclib_tc2_ethercat/57141771.html&id=>,
-// we should strip the 0x8000.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireRead)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-#[wire(bytes = 4)]
-#[repr(u32)]
-pub enum FoeErrorCode {
-    /// Not defined.
-    NotDefined = 0x00,
-    /// Not found.
-    NotFound = 0x01,
-    /// Access denied.
-    AccessDenied = 0x02,
-    /// Disk full.
-    DiskFull = 0x03,
-    /// Illegal.
-    Illegal = 0x04,
-    /// Packet number wrong.
-    PacketNumberWrong = 0x05,
-    /// Already exists.
-    AlreadyExists = 0x06,
-    /// No user.
-    NoUser = 0x07,
-    /// Bootstrap only.
-    BootstrapOnly = 0x08,
-    /// Not Bootstrap.
-    NotBootstrap = 0x09,
-    /// No rights.
-    NoRights = 0x0A,
-    /// Program Error.
-    ProgramError = 0x0B,
-
-    #[wire(catch_all)]
-    Unknown(u32),
-}
-
-impl Default for FoeErrorCode {
-    fn default() -> Self {
-        Self::Unknown(0xdeadbeef)
-    }
-}
-
-impl core::fmt::Display for FoeErrorCode {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let num = u32::from(*self);
-
-        f.write_fmt(format_args!("{:#010x}", num))?;
-        f.write_str(": ")?;
-
-        match self {
-            FoeErrorCode::NotDefined => f.write_str("Not defined"),
-            FoeErrorCode::NotFound => f.write_str("Not found"),
-            FoeErrorCode::AccessDenied => f.write_str("Access denied"),
-            FoeErrorCode::DiskFull => f.write_str("Disk full"),
-            FoeErrorCode::Illegal => f.write_str("Illegal"),
-            FoeErrorCode::PacketNumberWrong => f.write_str("Packet number wrong"),
-            FoeErrorCode::AlreadyExists => f.write_str("Already exists"),
-            FoeErrorCode::NoUser => f.write_str("No user"),
-            FoeErrorCode::BootstrapOnly => f.write_str("Bootstrap only"),
-            FoeErrorCode::NotBootstrap => f.write_str("Not bootstrap"),
-            FoeErrorCode::NoRights => f.write_str("No rights"),
-            FoeErrorCode::ProgramError => f.write_str("Program error"),
-            FoeErrorCode::Unknown(_) => f.write_str("Unknown"),
-        }
-    }
 }
 
 pub struct Foe<'maindevice, S> {
@@ -225,7 +160,10 @@ where
                     mbox_header.mailbox_type
                 );
 
-                return Err(Error::Internal);
+                return Err(Error::Mailbox(MailboxError::IncorrectProtocol {
+                    got: mbox_header.mailbox_type,
+                    expected: MailboxType::Foe,
+                }));
             }
 
             let (foe_header, response) = response.split_at(FoeHeader::PACKED_LEN);
@@ -245,8 +183,7 @@ where
                             prev_packet_number + 1
                         );
 
-                        // TODO: Error type
-                        return Err(Error::Internal);
+                        return Err(Error::Foe(FoeError::InvalidPacketNumber));
                     }
 
                     prev_packet_number = packet_number;
@@ -259,8 +196,7 @@ where
                     // Push payload chunk into output buffer
                     let buf_chunk = out_buf
                         .get_mut(bytes_read..(bytes_read + payload.len()))
-                        // TODO: Capacity error type
-                        .ok_or(Error::Internal)?;
+                        .ok_or(Error::Capacity(Item::Buffer))?;
 
                     buf_chunk.copy_from_slice(payload);
 
@@ -324,11 +260,11 @@ where
                     // SubDevices tested at time of writing don't return one.
                     // let _message = &rest[..usize::from(mbox_header.length.saturating_sub(6))];
 
-                    let error = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
+                    let code = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
 
-                    fmt::error!("FoE failed with error code {}", error);
+                    fmt::error!("FoE failed with error code {}", code);
 
-                    return Err(Error::FoE(error));
+                    return Err(Error::Foe(FoeError::Error(code)));
                 }
                 FoeOpcode::Busy => {
                     // The examples in ETG1000.5 6.1.6 FoE ASE don't demonstrate busy during a read
@@ -338,7 +274,7 @@ where
                 code => {
                     fmt::error!("FoE read should not get response {:?}", code);
 
-                    return Err(Error::Internal);
+                    return Err(Error::Foe(FoeError::InvalidOpCode));
                 }
             }
         }

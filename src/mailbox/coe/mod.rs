@@ -1,4 +1,4 @@
-mod abort_code;
+mod error;
 mod headers;
 pub mod services;
 
@@ -27,7 +27,7 @@ use ethercrab_wire::{
 
 pub(crate) use headers::{CoeCommand, CoeHeader, CoeService, SdoExpeditedPayload, SdoInfoOpCode};
 
-pub use abort_code::CoeAbortCode;
+pub use error::{CoeAbortCode, CoeError};
 pub use headers::SubIndex;
 
 pub struct Coe<'maindevice, S> {
@@ -365,7 +365,7 @@ where
 
             // The provided buffer isn't long enough to contain all mailbox data.
             if complete_size > buf.len() as u32 {
-                return Err(Error::Mailbox(MailboxError::TooLong {
+                return Err(Error::Coe(CoeError::TooLong {
                     address: headers.sdo_header.index,
                     sub_index: headers.sdo_header.sub_index,
                 }));
@@ -556,7 +556,7 @@ where
             decoded.extra_data
         );
 
-        Err(Error::Mailbox(MailboxError::Emergency {
+        Err(Error::Coe(CoeError::Emergency {
             error_code: decoded.error_code,
             error_register: decoded.error_register,
         }))
@@ -572,7 +572,7 @@ where
             code
         );
 
-        Err(Error::Mailbox(MailboxError::Aborted {
+        Err(Error::Coe(CoeError::Aborted {
             code,
             address: headers.address,
             sub_index: headers.sub_index,
@@ -590,7 +590,7 @@ where
             headers.sub_index,
         );
 
-        Err(Error::Mailbox(MailboxError::SdoResponseInvalid {
+        Err(Error::Coe(CoeError::SdoResponseInvalid {
             address: headers.address,
             sub_index: headers.sub_index,
         }))
@@ -639,7 +639,7 @@ mod tests {
 
         assert_eq!(
             process_read_response(&subdevice, request, pdu),
-            Err(Error::Mailbox(MailboxError::Emergency {
+            Err(Error::Coe(CoeError::Emergency {
                 error_code: 0x0110,
                 error_register: 0xfe
             })),
