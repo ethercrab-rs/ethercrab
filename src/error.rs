@@ -185,6 +185,8 @@ pub enum Item {
     Group,
     /// A SDO sub-index.
     SdoSubIndex,
+    /// A given buffer is not large enough.
+    Buffer,
 }
 
 /// Low-level PDU (Process Data Unit) error.
