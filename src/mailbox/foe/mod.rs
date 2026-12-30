@@ -2,7 +2,7 @@
 
 use crate::{
     EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
-    error::Error,
+    error::{Error, Item, MailboxError},
     fmt,
     mailbox::{MailboxHeader, MailboxType, Priority},
 };
@@ -31,6 +31,36 @@ pub enum FoeOpcode {
     // FIXME: Can't use name `Error` due to "ambiguous associated item" error
     ErrorCode = 0x05,
     Busy = 0x06,
+}
+
+/// File over EtherCAT error.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub enum FoeError {
+    /// The SubDevice produced an FoE error code.
+    Error(FoeErrorCode),
+
+    /// An invalid op code for a transaction was returned.
+    ///
+    /// For example, a read request will not expect a write request in a response from a Subdevice.
+    InvalidOpCode,
+
+    /// The FoE packet number incremented after every DATA/ACK pair is not correct.
+    ///
+    /// This may indicate corruption in the file transfer and appropriate corrective action should
+    /// be taken.
+    InvalidPacketNumber,
+}
+
+impl core::fmt::Display for FoeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            FoeError::Error(code) => write!(f, "code {}", code),
+            FoeError::InvalidOpCode => f.write_str("invalid op code"),
+            FoeError::InvalidPacketNumber => f.write_str("incorrect packet number for transaction"),
+        }
+    }
 }
 
 /// FoE error code as described in ETG1000.6 Table 93 - Error codes of FoE.
@@ -225,7 +255,10 @@ where
                     mbox_header.mailbox_type
                 );
 
-                return Err(Error::Internal);
+                return Err(Error::Mailbox(MailboxError::IncorrectProtocol {
+                    got: mbox_header.mailbox_type,
+                    expected: MailboxType::Foe,
+                }));
             }
 
             let (foe_header, response) = response.split_at(FoeHeader::PACKED_LEN);
@@ -245,8 +278,7 @@ where
                             prev_packet_number + 1
                         );
 
-                        // TODO: Error type
-                        return Err(Error::Internal);
+                        return Err(Error::Foe(FoeError::InvalidPacketNumber));
                     }
 
                     prev_packet_number = packet_number;
@@ -259,8 +291,7 @@ where
                     // Push payload chunk into output buffer
                     let buf_chunk = out_buf
                         .get_mut(bytes_read..(bytes_read + payload.len()))
-                        // TODO: Capacity error type
-                        .ok_or(Error::Internal)?;
+                        .ok_or(Error::Capacity(Item::Buffer))?;
 
                     buf_chunk.copy_from_slice(payload);
 
@@ -324,11 +355,11 @@ where
                     // SubDevices tested at time of writing don't return one.
                     // let _message = &rest[..usize::from(mbox_header.length.saturating_sub(6))];
 
-                    let error = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
+                    let code = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
 
-                    fmt::error!("FoE failed with error code {}", error);
+                    fmt::error!("FoE failed with error code {}", code);
 
-                    return Err(Error::FoE(error));
+                    return Err(Error::Foe(FoeError::Error(code)));
                 }
                 FoeOpcode::Busy => {
                     // The examples in ETG1000.5 6.1.6 FoE ASE don't demonstrate busy during a read
@@ -338,7 +369,7 @@ where
                 code => {
                     fmt::error!("FoE read should not get response {:?}", code);
 
-                    return Err(Error::Internal);
+                    return Err(Error::Foe(FoeError::InvalidOpCode));
                 }
             }
         }
