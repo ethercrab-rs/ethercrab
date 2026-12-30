@@ -1,7 +1,9 @@
 //! EtherCrab error types.
 
-pub use crate::mailbox::coe::CoeAbortCode;
-use crate::{AlStatusCode, SubDeviceState, command::Command, fmt, mailbox::foe::FoeErrorCode};
+use crate::mailbox::MailboxType;
+pub use crate::mailbox::coe::{CoeAbortCode, CoeError};
+pub use crate::mailbox::foe::{FoeError, FoeErrorCode};
+use crate::{AlStatusCode, SubDeviceState, command::Command, fmt};
 use core::num::TryFromIntError;
 
 /// An EtherCrab error.
@@ -99,8 +101,11 @@ pub enum Error {
     /// A distributed clock error occurred.
     DistributedClock(DistributedClockError),
 
+    /// A CanOpen over EtherCAT error occurred.
+    Coe(CoeError),
+
     /// A File over EtherCAT error occurred.
-    FoE(FoeErrorCode),
+    Foe(FoeError),
 }
 
 impl core::error::Error for Error {}
@@ -159,7 +164,8 @@ impl core::fmt::Display for Error {
             Error::Wire(e) => write!(f, "wire encode/decode error: {}", e),
             Error::SubDevice(e) => write!(f, "subdevice error: {}", e),
             Error::DistributedClock(e) => write!(f, "distributed clock: {}", e),
-            Error::FoE(e) => write!(f, "FoE: {}", e),
+            Error::Coe(e) => write!(f, "CoE: {}", e),
+            Error::Foe(e) => write!(f, "FoE: {}", e),
         }
     }
 }
@@ -489,6 +495,18 @@ impl From<TryFromIntError> for Error {
 impl From<ethercrab_wire::WireError> for Error {
     fn from(value: ethercrab_wire::WireError) -> Self {
         Self::Wire(value)
+    }
+}
+
+impl From<CoeError> for Error {
+    fn from(value: CoeError) -> Self {
+        Self::Coe(value)
+    }
+}
+
+impl From<FoeError> for Error {
+    fn from(value: FoeError) -> Self {
+        Self::Foe(value)
     }
 }
 
