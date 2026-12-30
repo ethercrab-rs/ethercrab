@@ -122,6 +122,8 @@ fn main() {
             .subdevice_in_boot(&maindevice, 0, async |sd| {
                 log::info!("Subdevice {} is in BOOT", sd.name());
 
+                let mut buf = vec![0u8; 1024];
+
                 if sd.name() == "CMMT-ST-MP-S0" {
                     log::info!("Found {}", sd.name());
 
@@ -130,16 +132,16 @@ fn main() {
                     // - 11.9.5 File Access over EtherCAT (FoE)
                     //
                     //   Implies file name is "firmware" for FW, can also load "param{1-4}""
-                    let firmware_version: heapless::String<32> =
+                    let firmware_version: heapless::String<30> =
                         sd.sdo_read(0x2129, 8u8).await.unwrap_or_default();
 
                     log::info!("--> Firmware version {:?}", firmware_version);
 
-                    let filename = "firmware";
-                    // let filename = "param1";
+                    // let filename = "firmware";
+                    let filename = "param1";
                     let password = None;
 
-                    let _ = sd.foe().read(filename, password).await;
+                    let _ = dbg!(sd.foe().read(filename, password, &mut buf).await);
 
                     //
 
@@ -165,7 +167,7 @@ fn main() {
                     let filename = "whatever";
                     let password = None;
 
-                    let _ = sd.foe().read(filename, password).await;
+                    let _ = sd.foe().read(filename, password, &mut buf).await;
                 } else if sd.name() == "C5-E-1-21" {
                     log::info!("Found C5-E-1-21");
 
@@ -174,7 +176,7 @@ fn main() {
 
                     let _ = sd
                         .foe()
-                        .read(filename, password)
+                        .read(filename, password, &mut buf)
                         .await
                         .inspect_err(|e| log::error!("{}", e));
                 } else if sd.name() == "EL3004" {
@@ -183,7 +185,7 @@ fn main() {
                     let filename = "whatever";
                     let password = None;
 
-                    let _ = sd.foe().read(filename, password).await;
+                    let _ = sd.foe().read(filename, password, &mut buf).await;
                 }
 
                 Ok(())
