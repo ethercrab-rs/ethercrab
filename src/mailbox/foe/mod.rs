@@ -66,7 +66,7 @@ pub enum FoeErrorCode {
     NoRights = 0x0A,
     /// Program Error.
     ProgramError = 0x0B,
-
+    /// An unknown error code was returned by the SubDevice.
     #[wire(catch_all)]
     Unknown(u32),
 }
@@ -85,19 +85,19 @@ impl core::fmt::Display for FoeErrorCode {
         f.write_str(": ")?;
 
         match self {
-            FoeErrorCode::NotDefined => f.write_str("Not defined"),
-            FoeErrorCode::NotFound => f.write_str("Not found"),
-            FoeErrorCode::AccessDenied => f.write_str("Access denied"),
-            FoeErrorCode::DiskFull => f.write_str("Disk full"),
-            FoeErrorCode::Illegal => f.write_str("Illegal"),
-            FoeErrorCode::PacketNumberWrong => f.write_str("Packet number wrong"),
-            FoeErrorCode::AlreadyExists => f.write_str("Already exists"),
-            FoeErrorCode::NoUser => f.write_str("No user"),
-            FoeErrorCode::BootstrapOnly => f.write_str("Bootstrap only"),
-            FoeErrorCode::NotBootstrap => f.write_str("Not bootstrap"),
-            FoeErrorCode::NoRights => f.write_str("No rights"),
-            FoeErrorCode::ProgramError => f.write_str("Program error"),
-            FoeErrorCode::Unknown(_) => f.write_str("Unknown"),
+            FoeErrorCode::NotDefined => f.write_str("not defined"),
+            FoeErrorCode::NotFound => f.write_str("not found"),
+            FoeErrorCode::AccessDenied => f.write_str("access denied"),
+            FoeErrorCode::DiskFull => f.write_str("disk full"),
+            FoeErrorCode::Illegal => f.write_str("illegal"),
+            FoeErrorCode::PacketNumberWrong => f.write_str("packet number wrong"),
+            FoeErrorCode::AlreadyExists => f.write_str("already exists"),
+            FoeErrorCode::NoUser => f.write_str("no user"),
+            FoeErrorCode::BootstrapOnly => f.write_str("bootstrap only"),
+            FoeErrorCode::NotBootstrap => f.write_str("not bootstrap"),
+            FoeErrorCode::NoRights => f.write_str("no rights"),
+            FoeErrorCode::ProgramError => f.write_str("program error"),
+            FoeErrorCode::Unknown(code) => write!(f, "unknown: {:#010x}", code),
         }
     }
 }
