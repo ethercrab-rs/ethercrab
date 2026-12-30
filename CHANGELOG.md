@@ -44,6 +44,13 @@ A pure Rust EtherCAT MainDevice supporting std and no_std environments.
   `init`.
 - [#416](https://github.com/ethercrab-rs/ethercrab/pull/416) The config of Sync Manager 0 and Sync
   Manager 1 are now zeroed when transitioning to INIT, to allow for bootstrap mailbox configuration.
+- [#420](https://github.com/ethercrab-rs/ethercrab/pull/420) **(breaking)** Some error enum variants
+  have been changed/added to account for FoE errors.
+  - `MailboxError::{Aborted, TooLong, SdoResponseInvalid, Emergency}` variants have been moved to a
+    new `CoeError` enum.
+  - A new `Error::CoeError(CoeError)` variant has been added to expose CoE-specific errors.
+  - A new `Error::FoeError(FoeError)` variant has been added to expose FoE-specific errors.
+  - The `MailboxError::IncorrectProtocol` variant was added.
 
 ## [0.7.1] - 2026-03-23
 
