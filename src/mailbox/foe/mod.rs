@@ -1,41 +1,21 @@
 #![deny(missing_docs)]
 
 mod error;
+mod types;
 
 use crate::{
     EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
     error::{Error, Item, MailboxError},
     fmt,
-    mailbox::{MailboxHeader, MailboxType, Priority},
+    mailbox::{
+        MailboxHeader, MailboxType, Priority,
+        foe::types::{AckRequest, FoeHeader, FoeOpcode, ReadRequest},
+    },
 };
 use core::{num::NonZeroU32, ops::Deref};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 
 pub use error::{FoeError, FoeErrorCode};
-
-/// FoE header as described in ETG1000.6 Table 88 - Table 94.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-#[wire(bytes = 2)]
-pub struct FoeHeader {
-    #[wire(bytes = 1, post_skip_bytes = 1)]
-    opcode: FoeOpcode,
-}
-
-/// FoE OpCode as described in ETG1000.6 Table 88 - Table 94.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-#[wire(bytes = 1)]
-#[repr(u8)]
-pub enum FoeOpcode {
-    Read = 0x01,
-    Write = 0x02,
-    Data = 0x03,
-    Ack = 0x04,
-    // FIXME: Can't use name `Error` due to "ambiguous associated item" error
-    ErrorCode = 0x05,
-    Busy = 0x06,
-}
 
 pub struct Foe<'maindevice, S> {
     subdevice: &'maindevice SubDeviceRef<'maindevice, S>,
@@ -55,27 +35,6 @@ where
         password: Option<NonZeroU32>,
         out_buf: &'buf mut [u8],
     ) -> Result<&'buf [u8], Error> {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
-        #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-        #[wire(bytes = 36)]
-        struct FoeReadHeader {
-            password: u32,
-            #[wire(bytes = 32)]
-            filename: [u8; 32],
-        }
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
-        #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-        #[wire(bytes = 44)]
-        struct ReadRequest {
-            #[wire(bytes = 6)]
-            mailbox_header: MailboxHeader,
-            #[wire(bytes = 2)]
-            foe_header: FoeHeader,
-            #[wire(bytes = 36)]
-            read_header: FoeReadHeader,
-        }
-
         const FILENAME_BUF_LEN: usize = 32usize;
 
         let filename_bytes = filename.as_bytes();
@@ -107,10 +66,8 @@ where
             foe_header: FoeHeader {
                 opcode: FoeOpcode::Read,
             },
-            read_header: FoeReadHeader {
-                password,
-                filename: filename_buf,
-            },
+            password,
+            filename: filename_buf,
         };
 
         let (read_mailbox, write_mailbox) =
@@ -210,19 +167,6 @@ where
                         );
 
                         break;
-                    }
-
-                    #[derive(
-                        Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireWrite,
-                    )]
-                    #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-                    #[wire(bytes = 12)]
-                    struct AckRequest {
-                        #[wire(bytes = 6)]
-                        mailbox_header: MailboxHeader,
-                        #[wire(bytes = 2)]
-                        foe_header: FoeHeader,
-                        packet_number: u32,
                     }
 
                     let msg = AckRequest {
