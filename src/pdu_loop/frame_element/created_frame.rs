@@ -697,4 +697,105 @@ mod tests {
             Ok(None)
         );
     }
+
+    // Push a made up header struct and some amount of data with length override to emulate a
+    // mailbox send.
+    #[test]
+    fn pretend_mailbox() {
+        crate::test_logger();
+
+        const BUF_LEN: usize = 128;
+
+        let pdu_idx = AtomicU8::new(0);
+
+        let frames = UnsafeCell::new([FrameElement {
+            storage_slot_index: 0xab,
+            status: AtomicFrameState::new(FrameState::None),
+            waker: AtomicWaker::default(),
+            ethernet_frame: [0u8; BUF_LEN],
+            pdu_payload_len: 0,
+            first_pdu: AtomicU16::new(FIRST_PDU_EMPTY),
+        }]);
+
+        let mut created = CreatedFrame::claim_created(
+            unsafe { NonNull::new_unchecked(frames.get().cast()) },
+            0xab,
+            &pdu_idx,
+            BUF_LEN,
+        )
+        .expect("Claim created");
+
+        let mbox_len = 128;
+
+        let mut b = created.pdu_builder(Command::frmw(0x1002, 0x1080).into(), Some(mbox_len));
+
+        #[derive(Debug, PartialEq, ethercrab_wire::EtherCrabWireWrite)]
+        #[wire(bytes = 5)]
+        struct FakeHeader {
+            foo: u32,
+            bar: u8,
+        }
+
+        assert_eq!(
+            b.push(FakeHeader {
+                foo: 0xaabbccdd_u32,
+                bar: 0x55,
+            }),
+            Ok(())
+        );
+
+        let header_usage = BUF_LEN
+            - EthernetFrame::<&[u8]>::header_len()
+            - EthercatFrameHeader::header_len()
+            - PduHeader::PACKED_LEN
+            - FakeHeader::PACKED_LEN
+            // Working counter
+            - 2;
+
+        assert_eq!(
+            b.remaining_payload(),
+            header_usage,
+            "should have only consumed {} bytes",
+            FakeHeader::PACKED_LEN
+        );
+
+        // Some random length data
+        let some_data = b"hello world this is some random data to push into the frame";
+
+        assert_eq!(b.push(some_data), Ok(()));
+
+        assert_eq!(b.remaining_payload(), header_usage - some_data.len());
+    }
+
+    #[test]
+    fn builder_push_too_long() {
+        crate::test_logger();
+
+        const BUF_LEN: usize = 64;
+
+        let pdu_idx = AtomicU8::new(0);
+
+        let frames = UnsafeCell::new([FrameElement {
+            storage_slot_index: 0xab,
+            status: AtomicFrameState::new(FrameState::None),
+            waker: AtomicWaker::default(),
+            ethernet_frame: [0u8; BUF_LEN],
+            pdu_payload_len: 0,
+            first_pdu: AtomicU16::new(FIRST_PDU_EMPTY),
+        }]);
+
+        let mut created = CreatedFrame::claim_created(
+            unsafe { NonNull::new_unchecked(frames.get().cast()) },
+            0xab,
+            &pdu_idx,
+            BUF_LEN,
+        )
+        .expect("Claim created");
+
+        let mut b = created.pdu_builder(Command::frmw(0x1002, 0x1080).into(), None);
+
+        let too_much_data = b"hello world this is some random data to push into the frame";
+
+        assert_eq!(b.push(too_much_data), Err(PduError::TooLong));
+    }
 }
