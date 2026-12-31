@@ -4,7 +4,7 @@ mod error;
 mod types;
 
 use crate::{
-    Command, EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
+    Command, SubDevice, SubDeviceRef,
     error::{Error, Item, MailboxError},
     fmt,
     mailbox::{
@@ -16,8 +16,6 @@ use core::{num::NonZeroU32, ops::Deref};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 
 pub use error::{FoeError, FoeErrorCode};
-
-const FILENAME_BUF_LEN: usize = 32usize;
 
 pub struct Foe<'maindevice, S> {
     subdevice: &'maindevice SubDeviceRef<'maindevice, S>,
@@ -38,20 +36,6 @@ where
         out_buf: &'buf mut [u8],
     ) -> Result<&'buf [u8], Error> {
         let filename_bytes = filename.as_bytes();
-        let mut filename_buf = [0u8; FILENAME_BUF_LEN];
-
-        let buf = filename_buf
-            .get_mut(0..filename_bytes.len())
-            .ok_or(Error::Capacity(Item::Buffer))
-            .inspect_err(|_| {
-                fmt::error!(
-                    "Filename is too long: got {} bytes, max is {}",
-                    filename_bytes.len(),
-                    FILENAME_BUF_LEN
-                );
-            })?;
-
-        buf.copy_from_slice(filename_bytes);
 
         // 0 is no password
         let password = password.map(|p| p.get()).unwrap_or(0);
@@ -67,7 +51,6 @@ where
                 opcode: FoeOpcode::Read,
             },
             password,
-            filename: filename_buf,
         };
 
         let (read_mailbox, write_mailbox) =
@@ -85,9 +68,18 @@ where
 
         // Send read request
         self.subdevice
-            .write(write_mailbox.address)
-            .with_len(write_mailbox.len)
-            .send(self.subdevice.maindevice, &msg.pack().as_ref())
+            .maindevice
+            .single_pdu_cb(
+                Command::fpwr(self.subdevice.configured_address(), write_mailbox.address).into(),
+                Some(write_mailbox.len),
+                |b| {
+                    b.push(msg)?;
+
+                    b.push(filename_bytes)?;
+
+                    Ok(())
+                },
+            )
             .await?;
 
         let mut prev_packet_number = 0;
