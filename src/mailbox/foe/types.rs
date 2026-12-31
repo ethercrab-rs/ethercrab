@@ -39,6 +39,30 @@ pub struct ReadRequest {
     pub filename: [u8; 32],
 }
 
+/// ETG1000.6 5.8.2 Write Request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[wire(bytes = 12)]
+pub struct WriteRequest {
+    #[wire(bytes = 6)]
+    pub mailbox_header: MailboxHeader,
+    #[wire(bytes = 2)]
+    pub foe_header: FoeHeader,
+    pub password: u32,
+}
+
+/// ETG1000.6 5.8.3 Data Request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireReadWrite)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[wire(bytes = 12)]
+pub struct DataRequest {
+    #[wire(bytes = 6)]
+    pub mailbox_header: MailboxHeader,
+    #[wire(bytes = 2)]
+    pub foe_header: FoeHeader,
+    pub packet_number: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ethercrab_wire::EtherCrabWireWrite)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[wire(bytes = 12)]

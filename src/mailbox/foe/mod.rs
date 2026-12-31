@@ -4,18 +4,20 @@ mod error;
 mod types;
 
 use crate::{
-    EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
+    Command, EtherCrabWireWriteSized, SubDevice, SubDeviceRef,
     error::{Error, Item, MailboxError},
     fmt,
     mailbox::{
         MailboxHeader, MailboxType, Priority,
-        foe::types::{AckRequest, FoeHeader, FoeOpcode, ReadRequest},
+        foe::types::{AckRequest, DataRequest, FoeHeader, FoeOpcode, ReadRequest, WriteRequest},
     },
 };
 use core::{num::NonZeroU32, ops::Deref};
 use ethercrab_wire::{EtherCrabWireRead, EtherCrabWireSized};
 
 pub use error::{FoeError, FoeErrorCode};
+
+const FILENAME_BUF_LEN: usize = 32usize;
 
 pub struct Foe<'maindevice, S> {
     subdevice: &'maindevice SubDeviceRef<'maindevice, S>,
@@ -35,8 +37,6 @@ where
         password: Option<NonZeroU32>,
         out_buf: &'buf mut [u8],
     ) -> Result<&'buf [u8], Error> {
-        const FILENAME_BUF_LEN: usize = 32usize;
-
         let filename_bytes = filename.as_bytes();
         let mut filename_buf = [0u8; FILENAME_BUF_LEN];
 
@@ -149,6 +149,8 @@ where
                         usize::from(mbox_header.length).saturating_sub(FoeHeader::PACKED_LEN),
                     );
 
+                    dbg!(payload.len());
+
                     // Push payload chunk into output buffer
                     let buf_chunk = out_buf
                         .get_mut(bytes_read..(bytes_read + payload.len()))
@@ -220,5 +222,186 @@ where
         }
 
         out_buf.get(0..bytes_read).ok_or(Error::Internal)
+    }
+
+    pub async fn write<'buf>(
+        &self,
+        filename: &str,
+        password: Option<NonZeroU32>,
+        mut file: &[u8],
+    ) -> Result<usize, Error> {
+        let filename_bytes = filename.as_bytes();
+
+        // 0 is no password
+        let password = password.map(|p| p.get()).unwrap_or(0);
+
+        let msg = WriteRequest {
+            mailbox_header: MailboxHeader {
+                length: 0x06 + filename.len() as u16,
+                counter: self.subdevice.mailbox_counter(),
+                priority: Priority::default(),
+                mailbox_type: MailboxType::Foe,
+            },
+            foe_header: FoeHeader {
+                opcode: FoeOpcode::Write,
+            },
+            password,
+        };
+
+        let (read_mailbox, write_mailbox) =
+            self.subdevice
+                .wait_for_mailboxes()
+                .await
+                .inspect_err(|err| {
+                    fmt::error!(
+                        "{} {} {}",
+                        self.subdevice.configured_address(),
+                        self.subdevice.name(),
+                        err
+                    )
+                })?;
+
+        self.subdevice
+            .maindevice
+            .single_pdu_cb(
+                Command::fpwr(self.subdevice.configured_address(), write_mailbox.address).into(),
+                Some(write_mailbox.len),
+                |b| {
+                    b.push(msg)?;
+
+                    b.push(filename_bytes)?;
+
+                    Ok(())
+                },
+            )
+            .await?;
+
+        let mut packet_number = 0;
+        let mut bytes_written = 0;
+
+        // FIXME: This can loop forever
+        loop {
+            // Wait for mailbox to be filled with file data, we will get a DATA message back
+            let response = self
+                .subdevice
+                .wait_for_mailbox_response(&read_mailbox)
+                .await
+                .inspect_err(|e| {
+                    fmt::error!("Wait for mbox response error: {}", e);
+                })?;
+
+            // TODO: Handle BUSY response
+
+            let (mbox_header, response) = response.split_at(MailboxHeader::PACKED_LEN);
+
+            let mbox_header = MailboxHeader::unpack_from_slice(mbox_header)?;
+
+            if mbox_header.mailbox_type != MailboxType::Foe {
+                fmt::error!(
+                    "Incorrect FoE mailbox response type. Expected FoE, got {:?}",
+                    mbox_header.mailbox_type
+                );
+
+                return Err(Error::Mailbox(MailboxError::IncorrectProtocol {
+                    got: mbox_header.mailbox_type,
+                    expected: MailboxType::Foe,
+                }));
+            }
+
+            let (foe_header, response) = response.split_at(FoeHeader::PACKED_LEN);
+
+            let foe_header = FoeHeader::unpack_from_slice(foe_header)?;
+
+            match foe_header.opcode {
+                FoeOpcode::Ack => {
+                    log::debug!("Got ACK from SD");
+
+                    // TODO: Validate ack is for the correct packet number
+
+                    // We need to wait for the final ACK before exiting the loop, so we check here
+                    // AFTER receiving a packet.
+                    if file.is_empty() {
+                        break;
+                    }
+
+                    packet_number += 1;
+
+                    // Get a chunk the full size of the mailbox, minus any headers we need to send
+                    let (chunk, rest) = if let Some((chunk, file)) = file
+                        .split_at_checked(usize::from(write_mailbox.len) - DataRequest::PACKED_LEN)
+                    {
+                        (chunk, file)
+                    } else {
+                        const EMPTY: &[u8] = &[];
+
+                        (file, EMPTY)
+                    };
+
+                    file = rest;
+
+                    // let mut buf = [0u8; DATA_CHUNK_SIZE];
+
+                    // buf[0..data.len()].copy_from_slice(data);
+
+                    bytes_written += chunk.len();
+
+                    // Send a DATA request to write the file
+                    let msg = DataRequest {
+                        mailbox_header: MailboxHeader {
+                            // The length of the FoE header and the amount of data we're sending
+                            length: 0x06 + chunk.len() as u16,
+                            counter: self.subdevice.mailbox_counter(),
+                            priority: Priority::default(),
+                            mailbox_type: MailboxType::Foe,
+                        },
+                        foe_header: FoeHeader {
+                            opcode: FoeOpcode::Data,
+                        },
+                        packet_number,
+                    };
+
+                    self.subdevice
+                        .maindevice
+                        .single_pdu_cb(
+                            Command::fpwr(
+                                self.subdevice.configured_address(),
+                                write_mailbox.address,
+                            )
+                            .into(),
+                            Some(write_mailbox.len),
+                            |b| {
+                                b.push(msg)?;
+
+                                b.push(chunk)?;
+
+                                Ok(())
+                            },
+                        )
+                        .await?;
+                }
+                FoeOpcode::ErrorCode => {
+                    let (error_code, _rest) = response.split_at(u32::PACKED_LEN);
+                    // We may want to get a message to display to the user in the future but all
+                    // SubDevices tested at time of writing don't return one.
+                    // let _message = &rest[..usize::from(mbox_header.length.saturating_sub(6))];
+
+                    let code = FoeErrorCode::unpack_from_slice(error_code).unwrap_or_default();
+
+                    fmt::error!("FoE failed with error code {}", code);
+
+                    return Err(Error::Foe(FoeError::Error(code)));
+                }
+                FoeOpcode::Busy => {
+                    todo!("Handle busy responses");
+                }
+                code => {
+                    fmt::error!("FoE read should not get response {:?}", code);
+
+                    return Err(Error::Foe(FoeError::InvalidOpCode));
+                }
+            }
+        }
+
+        Ok(bytes_written)
     }
 }
