@@ -339,10 +339,6 @@ where
 
                     file = rest;
 
-                    // let mut buf = [0u8; DATA_CHUNK_SIZE];
-
-                    // buf[0..data.len()].copy_from_slice(data);
-
                     bytes_written += chunk.len();
 
                     // Send a DATA request to write the file
