@@ -104,15 +104,17 @@ impl<'sto> CreatedFrame<'sto> {
 
         let mut b = self.pdu_builder(command, None);
 
-        let len = b.push_slice_rest(bytes)?;
+        let max_bytes = b.remaining_payload().min(bytes.len());
 
-        if len == 0 {
+        if max_bytes == 0 {
             return Ok(None);
         }
 
+        b.push(&bytes[0..max_bytes])?;
+
         let handle = b.build()?;
 
-        Ok(Some((len, handle)))
+        Ok(Some((max_bytes, handle)))
     }
 
     pub(crate) fn can_push_pdu_payload(&self, packed_len: usize) -> bool {
@@ -210,41 +212,18 @@ impl<'frame, 'sto> PduBuilder<'frame, 'sto> {
         Ok(())
     }
 
-    /// Consume up to the rest of the frame with bytes from the given buffer.
-    ///
-    /// Returns the number of bytes from the given `data` that were written into the frame.
-    pub fn push_slice_rest(&mut self, bytes: &[u8]) -> Result<usize, PduError> {
-        if bytes.is_empty() {
-            return Ok(0);
-        }
-
-        let consumed = self.frame.inner.pdu_payload_len();
-
-        // The maximum number of bytes we can insert into the remainder of this frame
-        let max_payload = self
-            .frame
+    /// Get the number of free bytes that can be pushed into the frame as PDU payload.
+    pub fn remaining_payload(&self) -> usize {
+        self.frame
             .inner
             .pdu_buf()
             .len()
-            .saturating_sub(consumed)
-            .saturating_sub(PduHeader::PACKED_LEN)
+            // Any existing payload. Note that next_data is from the beginning of the FRAME, so
+            // includes previous PDUs plus the space this PDU's header will take up along with any
+            // existing payload in this PDU.
+            .saturating_sub(self.next_data)
             // Working counter
-            .saturating_sub(2);
-
-        if max_payload == 0 {
-            fmt::trace!("Pushed 0 bytes of {} into PDU", bytes.len());
-
-            return Ok(0);
-        }
-
-        // Get as much as we can fit, or the entire slice, whichever is smaller
-        let sub_slice_len = max_payload.min(bytes.packed_len());
-
-        let bytes = &bytes[0..sub_slice_len];
-
-        self.push(bytes)?;
-
-        Ok(sub_slice_len)
+            .saturating_sub(2)
     }
 
     /// Consume the builder and write the PDU header into the frame.
