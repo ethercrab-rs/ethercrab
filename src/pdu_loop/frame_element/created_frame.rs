@@ -92,125 +92,27 @@ impl<'sto> CreatedFrame<'sto> {
     ///
     /// Returns the number of bytes from the given `data` that were written into the frame, or
     /// `None` if the input slice is empty or the frame is full.
+    #[inline(always)]
     pub(crate) fn push_pdu_slice_rest(
         &mut self,
         command: Command,
         bytes: &[u8],
     ) -> Result<Option<(usize, PduResponseHandle)>, PduError> {
-        let consumed = self.inner.pdu_payload_len();
-
         if bytes.is_empty() {
             return Ok(None);
         }
 
-        // The maximum number of bytes we can insert into this frame
-        let max_bytes = self
-            .inner
-            .pdu_buf()
-            .len()
-            .saturating_sub(consumed)
-            .saturating_sub(Self::PDU_OVERHEAD_BYTES);
+        let mut b = self.pdu_builder(command, None);
 
-        if max_bytes == 0 {
-            fmt::trace!("Pushed 0 bytes of {} into PDU", bytes.len());
+        let len = b.push_slice_rest(bytes)?;
 
+        if len == 0 {
             return Ok(None);
         }
 
-        let sub_slice_len = max_bytes.min(bytes.packed_len());
+        let handle = b.build()?;
 
-        let bytes = &bytes[0..sub_slice_len];
-
-        let flags = PduFlags::new(sub_slice_len as u16, false);
-
-        let alloc_size = sub_slice_len + Self::PDU_OVERHEAD_BYTES;
-
-        let buf_range = consumed..(consumed + alloc_size);
-
-        // Establish mapping between this PDU index and the Ethernet frame it's being put in
-        let pdu_idx = self.inner.next_pdu_idx();
-
-        fmt::trace!(
-            "Write PDU {:#04x} into rest of frame index {} ({}, {} frame bytes + {} payload bytes at {:?})",
-            pdu_idx,
-            self.inner.storage_slot_index(),
-            command,
-            sub_slice_len,
-            Self::PDU_OVERHEAD_BYTES,
-            buf_range
-        );
-
-        let l = self.inner.pdu_buf_mut().len();
-
-        let pdu_buf = self
-            .inner
-            .pdu_buf_mut()
-            .get_mut(buf_range.clone())
-            .ok_or_else(|| {
-                fmt::error!(
-                    "Fill rest of PDU buf range too long: wanted {:?} from {:?}",
-                    buf_range,
-                    0..l
-                );
-
-                PduError::TooLong
-            })?;
-
-        let header = PduHeader {
-            command_code: command.code(),
-            index: pdu_idx,
-            command_raw: command.pack(),
-            flags,
-            irq: 0,
-        };
-
-        let pdu_buf = write_packed(header, pdu_buf);
-
-        // Payload
-        let _pdu_buf = write_packed(bytes, pdu_buf);
-
-        // Next two bytes are working counter, but they are always zero on send (and the buffer is
-        // zero-initialised) so there's nothing to do.
-
-        // Don't need to check length here as we do that with `pdu_buf_mut().get_mut()` above.
-        self.inner.add_pdu(alloc_size, pdu_idx);
-
-        let index_in_frame = self.pdu_count;
-
-        self.pdu_count += 1;
-
-        // Frame was added successfully, so now we can update the previous PDU `more_follows` flag to true.
-        if let Some(last_header_location) = self.last_header_location.as_mut() {
-            // Flags start at 6th bit of header
-            let flags_offset = 6usize;
-
-            let last_flags_buf = fmt::unwrap_opt!(
-                self.inner
-                    .pdu_buf_mut()
-                    .get_mut((*last_header_location + flags_offset)..)
-            );
-
-            let mut last_flags = fmt::unwrap!(PduFlags::unpack_from_slice(last_flags_buf));
-
-            last_flags.more_follows = true;
-
-            last_flags.pack_to_slice_unchecked(last_flags_buf);
-
-            // Previous header is now the one we just inserted
-            *last_header_location = buf_range.start;
-        } else {
-            self.last_header_location = Some(0);
-        }
-
-        Ok(Some((
-            sub_slice_len,
-            PduResponseHandle {
-                index_in_frame,
-                pdu_idx,
-                command_code: command.code(),
-                alloc_size,
-            },
-        )))
+        Ok(Some((len, handle)))
     }
 
     pub(crate) fn can_push_pdu_payload(&self, packed_len: usize) -> bool {
@@ -387,6 +289,43 @@ impl<'frame, 'sto> PduBuilder<'frame, 'sto> {
         self.header.flags.length += len as u16;
 
         Ok(())
+    }
+
+    /// Consume up to the rest of the frame with bytes from the given buffer.
+    ///
+    /// Returns the number of bytes from the given `data` that were written into the frame.
+    pub fn push_slice_rest(&mut self, bytes: &[u8]) -> Result<usize, PduError> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+
+        let consumed = self.frame.inner.pdu_payload_len();
+
+        // The maximum number of bytes we can insert into the remainder of this frame
+        let max_payload = self
+            .frame
+            .inner
+            .pdu_buf()
+            .len()
+            .saturating_sub(consumed)
+            .saturating_sub(PduHeader::PACKED_LEN)
+            // Working counter
+            .saturating_sub(2);
+
+        if max_payload == 0 {
+            fmt::trace!("Pushed 0 bytes of {} into PDU", bytes.len());
+
+            return Ok(0);
+        }
+
+        // Get as much as we can fit, or the entire slice, whichever is smaller
+        let sub_slice_len = max_payload.min(bytes.packed_len());
+
+        let bytes = &bytes[0..sub_slice_len];
+
+        self.push(bytes)?;
+
+        Ok(sub_slice_len)
     }
 
     /// Consume the builder and write the PDU header into the frame.
