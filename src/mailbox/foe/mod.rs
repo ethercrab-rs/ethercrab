@@ -83,8 +83,7 @@ where
 
         let buf = filename_buf
             .get_mut(0..filename_bytes.len())
-            // TODO: Capacity with new Item variant?
-            .ok_or(Error::Internal)
+            .ok_or(Error::Capacity(Item::Buffer))
             .inspect_err(|_| {
                 fmt::error!(
                     "Filename is too long: got {} bytes, max is {}",
@@ -201,9 +200,6 @@ where
                     buf_chunk.copy_from_slice(payload);
 
                     bytes_read += payload.len();
-
-                    // TODO: Check if mailbox is full. If IS NOT FULL, push last chunk and exit the
-                    // loop. Full check is mbox_header.length == read_mailbox.len
 
                     // If mailbox is NOT full, we've read all the data and can exit
                     if mbox_header.length < read_mailbox.len {
