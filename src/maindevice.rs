@@ -9,7 +9,7 @@ use crate::{
     fmmu::Fmmu,
     fmt,
     pdi::PdiOffset,
-    pdu_loop::{PduLoop, ReceivedPdu},
+    pdu_loop::{PduBuilder, PduLoop, ReceivedPdu},
     register::RegisterAddress,
     subdevice::SubDevice,
     subdevice_group::{self, SubDeviceGroupHandle},
@@ -507,6 +507,34 @@ impl<'sto> MainDevice<'sto> {
         let mut frame = self.pdu_loop.alloc_frame()?;
 
         let handle = frame.push_pdu(command, data, len_override)?;
+
+        let frame = frame.mark_sendable(
+            &self.pdu_loop,
+            self.timeouts.pdu(),
+            self.config.retry_behaviour.retry_count(),
+        );
+
+        self.pdu_loop.wake_sender();
+
+        frame.await?.first_pdu(handle)
+    }
+
+    /// Send a single PDU in a frame using a closure to build the payload.
+    pub(crate) async fn single_pdu_cb(
+        &'sto self,
+        command: Command,
+        len_override: Option<u16>,
+        f: impl FnOnce(&mut PduBuilder<'_, '_>) -> Result<(), Error>,
+    ) -> Result<ReceivedPdu<'sto>, Error> {
+        let mut frame = self.pdu_loop.alloc_frame()?;
+
+        // let handle = frame.push_pdu(command, data, len_override)?;
+
+        let mut b = frame.pdu_builder(command, len_override);
+
+        f(&mut b)?;
+
+        let handle = b.build()?;
 
         let frame = frame.mark_sendable(
             &self.pdu_loop,

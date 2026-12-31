@@ -16,7 +16,7 @@ pub use pdu_rx::ReceiveAction;
 pub use pdu_tx::PduTx;
 pub use storage::PduStorage;
 
-pub(crate) use self::frame_element::created_frame::CreatedFrame;
+pub(crate) use self::frame_element::created_frame::{CreatedFrame, PduBuilder};
 #[cfg(test)]
 pub(crate) use frame_element::received_frame::ReceivedFrame;
 pub(crate) use frame_element::received_frame::ReceivedPdu;
