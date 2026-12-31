@@ -149,8 +149,6 @@ where
                         usize::from(mbox_header.length).saturating_sub(FoeHeader::PACKED_LEN),
                     );
 
-                    dbg!(payload.len());
-
                     // Push payload chunk into output buffer
                     let buf_chunk = out_buf
                         .get_mut(bytes_read..(bytes_read + payload.len()))
@@ -314,7 +312,7 @@ where
 
             match foe_header.opcode {
                 FoeOpcode::Ack => {
-                    log::debug!("Got ACK from SD");
+                    fmt::debug!("Got ACK from SD");
 
                     // TODO: Validate ack is for the correct packet number
 
