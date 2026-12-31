@@ -183,6 +183,12 @@ pub struct PduBuilder<'frame, 'sto> {
 }
 
 impl<'frame, 'sto> PduBuilder<'frame, 'sto> {
+    /// Push data that implements [`EtherCrabWireWrite`] into the PDU payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PduError::TooLong`] if the remaining space in the frame is not enough to hold the
+    /// new PDU.
     pub fn push(&mut self, data: impl EtherCrabWireWrite) -> Result<(), PduError> {
         let len = data.packed_len();
 
@@ -190,8 +196,11 @@ impl<'frame, 'sto> PduBuilder<'frame, 'sto> {
             .frame
             .inner
             .pdu_buf_mut()
-            .get_mut(self.next_data..(self.next_data + len))
-            .ok_or_else(|| PduError::TooLong)?;
+            // Get space for working counter too so we can check that will fit in the frame.
+            // write_packed() won't touch that data, and even if it does it'll be overwritten by the
+            // SubDevice anyway.
+            .get_mut(self.next_data..(self.next_data + len + 2))
+            .ok_or(PduError::TooLong)?;
 
         let _ = write_packed(data, pdu_buf);
 
