@@ -330,6 +330,125 @@ impl<'sto> CreatedFrame<'sto> {
             alloc_size,
         })
     }
+
+    pub fn pdu_builder<'frame>(
+        &'frame mut self,
+        command: Command,
+        len_override: Option<u16>,
+    ) -> PduBuilder<'frame, 'sto>
+    where
+        'sto: 'frame,
+    {
+        let pdu_index = self.inner.next_pdu_idx();
+
+        let start_byte = self.inner.pdu_payload_len();
+
+        PduBuilder {
+            frame: self,
+            len_override,
+            header: PduHeader {
+                command_code: command.code(),
+                index: pdu_index,
+                command_raw: command.pack(),
+                // Start with zero length, will be incremented as data is pushed
+                flags: PduFlags::new(0, false),
+                irq: 0,
+            },
+            start_byte,
+            next_data: start_byte + PduHeader::PACKED_LEN,
+        }
+    }
+}
+
+pub struct PduBuilder<'frame, 'sto> {
+    frame: &'frame mut CreatedFrame<'sto>,
+    len_override: Option<u16>,
+    header: PduHeader,
+    /// The position in the frame's data the PDU header starts at.
+    start_byte: usize,
+    /// Where in the frame any new data should be inserted from.
+    next_data: usize,
+}
+
+impl<'frame, 'sto> PduBuilder<'frame, 'sto> {
+    pub fn push(&mut self, data: impl EtherCrabWireWrite) -> Result<(), PduError> {
+        let len = data.packed_len();
+
+        let pdu_buf = self
+            .frame
+            .inner
+            .pdu_buf_mut()
+            .get_mut(self.next_data..(self.next_data + len))
+            .ok_or_else(|| PduError::TooLong)?;
+
+        let _ = write_packed(data, pdu_buf);
+
+        self.next_data += len;
+        self.header.flags.length += len as u16;
+
+        Ok(())
+    }
+
+    /// Consume the builder and write the PDU header into the frame.
+    pub fn build(mut self) -> Result<PduResponseHandle, PduError> {
+        let header_buf = self
+            .frame
+            .inner
+            .pdu_buf_mut()
+            .get_mut(self.start_byte..(self.start_byte + PduHeader::PACKED_LEN))
+            .ok_or_else(|| PduError::TooLong)?;
+
+        // Maximum of override length or however much we pushed into the PDU.
+        let pdu_payload_length = self.len_override.map_or(self.header.flags.length, |l| {
+            l.max(self.header.flags.length)
+        });
+
+        self.header.flags.length = pdu_payload_length;
+
+        // Add space for u16 working counter
+        let alloc_size = PduHeader::PACKED_LEN + usize::from(pdu_payload_length) + 2;
+
+        let _ = write_packed(self.header, header_buf);
+
+        // Don't need to check length here as we do that with `pdu_buf_mut().get_mut()` above.
+        self.frame.inner.add_pdu(alloc_size, self.header.index);
+
+        let index_in_frame = self.frame.pdu_count;
+
+        self.frame.pdu_count += 1;
+
+        // Frame was added successfully, so now we can update the previous PDU `more_follows` flag to true.
+        if let Some(last_header_location) = self.frame.last_header_location.as_mut() {
+            // Flags start at 6th bit of header
+            let flags_offset = 6usize;
+
+            let last_flags_buf = fmt::unwrap_opt!(
+                self.frame
+                    .inner
+                    .pdu_buf_mut()
+                    .get_mut((*last_header_location + flags_offset)..)
+            );
+
+            let mut last_flags = fmt::unwrap!(PduFlags::unpack_from_slice(last_flags_buf));
+
+            last_flags.more_follows = true;
+
+            last_flags.pack_to_slice_unchecked(last_flags_buf);
+
+            // Previous header is now the one we just inserted, so move the lookup location to its
+            // position
+            *last_header_location = self.start_byte;
+        } else {
+            self.frame.last_header_location = Some(0);
+        }
+
+        Ok(PduResponseHandle {
+            index_in_frame,
+            pdu_idx: self.header.index,
+            command_code: self.header.command_code,
+            alloc_size,
+        })
+    }
 }
 
 impl Drop for CreatedFrame<'_> {
@@ -499,6 +618,86 @@ mod tests {
         assert_eq!(
             created.inner.pdu_buf()[(PduHeader::PACKED_LEN + 2 + FLAGS_OFFSET) * 2..][..2],
             PduFlags::new(0, false).pack()
+        );
+    }
+
+    #[test]
+    fn builder_then_normal() {
+        crate::test_logger();
+
+        const BUF_LEN: usize = 64;
+
+        let pdu_idx = AtomicU8::new(0);
+
+        let frames = UnsafeCell::new([FrameElement {
+            storage_slot_index: 0xab,
+            status: AtomicFrameState::new(FrameState::None),
+            waker: AtomicWaker::default(),
+            ethernet_frame: [0u8; BUF_LEN],
+            pdu_payload_len: 0,
+            first_pdu: AtomicU16::new(FIRST_PDU_EMPTY),
+        }]);
+
+        let mut created = CreatedFrame::claim_created(
+            unsafe { NonNull::new_unchecked(frames.get().cast()) },
+            0xab,
+            &pdu_idx,
+            BUF_LEN,
+        )
+        .expect("Claim created");
+
+        // Push a PDU using the builder
+        {
+            let mut b = created.pdu_builder(Command::fpwr(0x1000, 0x0918).into(), None);
+
+            b.push(0xaabbccdd_u32).expect("builder push");
+
+            let builder_handle = b.build().expect("build");
+
+            assert_eq!(
+                builder_handle,
+                PduResponseHandle {
+                    index_in_frame: 0,
+                    pdu_idx: 0,
+                    // FPWR
+                    command_code: 5,
+                    // Header, data, working counter
+                    alloc_size: PduHeader::PACKED_LEN + 4 + 2
+                }
+            );
+        }
+
+        // Now push one using the pusher method
+        {
+            let normal_handle = created
+                .push_pdu(Command::fprd(0x1001, 0x2000).into(), 0x1122_u16, None)
+                .expect("normal push");
+
+            assert_eq!(
+                normal_handle,
+                PduResponseHandle {
+                    index_in_frame: 1,
+                    pdu_idx: 1,
+                    // FPWRD
+                    command_code: 4,
+                    // Header, data, working counter
+                    alloc_size: PduHeader::PACKED_LEN + 2 + 2
+                }
+            );
+        }
+
+        const FLAGS_OFFSET: usize = 6;
+
+        assert_eq!(
+            created.inner.pdu_buf()[FLAGS_OFFSET..][..2],
+            PduFlags::new(4, true).pack(),
+            "first PDU should hold a u32 and have more follows = true"
+        );
+
+        assert_eq!(
+            created.inner.pdu_buf()[PduHeader::PACKED_LEN + 4 + 2 + FLAGS_OFFSET..][..2],
+            PduFlags::new(2, false).pack(),
+            "second PDU should hold a u16 and have no following PDUs"
         );
     }
 
